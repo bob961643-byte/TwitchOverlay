@@ -1382,6 +1382,43 @@ function clampOverlayBoundsToVisibleDisplay(bounds) {
     };
 }
 
+/* ---------- оверлей поверх всех окон ----------
+   Уровень «floating» в Windows самый низкий среди окон «поверх всех»:
+   игра, браузер на весь экран, OBS или системные окна становились выше,
+   и оверлей пропадал под ними. Ставим самый высокий уровень и
+   периодически поднимаем оверлей обратно, если его перекрыли. */
+
+const OVERLAY_TOP_LEVEL = "screen-saver";
+const OVERLAY_TOP_CHECK_MS = 1500;
+let overlayTopTimer = null;
+
+function applyOverlayTopmost() {
+    if (!overlayWindow || overlayWindow.isDestroyed()) return;
+    const onTop = Boolean(generalSettings.alwaysOnTop);
+    overlayWindow.setAlwaysOnTop(onTop, OVERLAY_TOP_LEVEL);
+    if (onTop && overlayWindow.isVisible()) {
+        overlayWindow.moveTop();
+    }
+}
+
+function startOverlayTopWatch() {
+    stopOverlayTopWatch();
+    overlayTopTimer = setInterval(() => {
+        if (!overlayWindow || overlayWindow.isDestroyed()) {
+            stopOverlayTopWatch();
+            return;
+        }
+        if (generalSettings.alwaysOnTop && overlayWindow.isVisible()) {
+            applyOverlayTopmost();
+        }
+    }, OVERLAY_TOP_CHECK_MS);
+}
+
+function stopOverlayTopWatch() {
+    if (overlayTopTimer) clearInterval(overlayTopTimer);
+    overlayTopTimer = null;
+}
+
 function keepOverlayOnScreen() {
     if (!overlayWindow || overlayWindow.isDestroyed()) return;
     const current = overlayWindow.getBounds();
@@ -1519,10 +1556,17 @@ function createOverlay() {
         });
 
 
-    overlayWindow.setAlwaysOnTop(
-        generalSettings.alwaysOnTop,
-        "floating"
-    );
+    applyOverlayTopmost();
+    startOverlayTopWatch();
+
+    // Если Windows или другое окно сбросили «поверх всех», сразу возвращаем.
+    overlayWindow.on("always-on-top-changed", (_event, isOnTop) => {
+        if (!isOnTop && generalSettings.alwaysOnTop) {
+            setImmediate(applyOverlayTopmost);
+        }
+    });
+    overlayWindow.on("show", applyOverlayTopmost);
+    overlayWindow.on("closed", stopOverlayTopWatch);
 
 
     setOverlayInputPassthrough(true);
@@ -2878,10 +2922,7 @@ ipcMain.on(
             overlayWindow &&
             !overlayWindow.isDestroyed()
         ) {
-            overlayWindow.setAlwaysOnTop(
-                generalSettings.alwaysOnTop,
-                "floating"
-            );
+            applyOverlayTopmost();
         }
 
         if (twitchToken?.accessToken) {
@@ -3142,10 +3183,7 @@ ipcMain.on(
             overlayWindow.show();
             setOverlayInputPassthrough(true);
 
-            overlayWindow.setAlwaysOnTop(
-                generalSettings.alwaysOnTop,
-                "floating"
-            );
+            applyOverlayTopmost();
 
             overlayWindow.setFocusable(false);
 
@@ -3233,10 +3271,7 @@ ipcMain.on(
 
         keepOverlayOnScreen();
         overlayWindow.show();
-        overlayWindow.setAlwaysOnTop(
-            generalSettings.alwaysOnTop,
-            "floating"
-        );
+        applyOverlayTopmost();
         overlayWindow.setIgnoreMouseEvents(true);
         overlayWindow.setFocusable(false);
 
@@ -3590,7 +3625,7 @@ function handleHotkeyAction(action) {
         } else {
             keepOverlayOnScreen();
             overlayWindow.show();
-            overlayWindow.setAlwaysOnTop(generalSettings.alwaysOnTop, "floating");
+            applyOverlayTopmost();
             overlayWindow.setIgnoreMouseEvents(true);
             overlayWindow.setFocusable(false);
         }
