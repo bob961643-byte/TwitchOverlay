@@ -242,17 +242,77 @@ class TwitchEventSub extends EventEmitter {
     }
 
     // Список наград канала для выбора в настройках.
+    // manageable — награда создана этой программой (её Client ID), и только
+    // такие награды Twitch разрешает менять: включать, выключать, удалять.
     async getRewards() {
+        const auth = await this.getAuth();
+        if (!auth?.userId) throw new Error("Войдите в Twitch");
+        const base = `/channel_points/custom_rewards?broadcaster_id=${encodeURIComponent(auth.userId)}`;
+        const [all, manageable] = await Promise.all([
+            this.helix("GET", base),
+            this.helix("GET", `${base}&only_manageable_rewards=true`).catch(() => ({ data: [] }))
+        ]);
+        const manageableIds = new Set((manageable.data || []).map((r) => r.id));
+        return (all.data || [])
+            .map((r) => ({
+                id: r.id,
+                title: r.title,
+                cost: Number(r.cost) || 0,
+                enabled: Boolean(r.is_enabled),
+                manageable: manageableIds.has(r.id)
+            }))
+            .sort((a, b) => a.cost - b.cost);
+    }
+
+    async getManageableRewards() {
         const auth = await this.getAuth();
         if (!auth?.userId) throw new Error("Войдите в Twitch");
         const data = await this.helix(
             "GET",
-            `/channel_points/custom_rewards?broadcaster_id=${encodeURIComponent(auth.userId)}`
+            `/channel_points/custom_rewards?broadcaster_id=${encodeURIComponent(auth.userId)}&only_manageable_rewards=true`
         );
-        return (data.data || [])
-            .map((r) => ({ id: r.id, title: r.title, cost: Number(r.cost) || 0, enabled: Boolean(r.is_enabled) }))
-            .sort((a, b) => a.cost - b.cost);
+        return (data.data || []).map((r) => ({ id: r.id, title: r.title, cost: Number(r.cost) || 0, enabled: Boolean(r.is_enabled) }));
+    }
+
+    /**
+     * Создаёт награду от имени программы. Она создаётся выключенной: включит
+     * её синхронизация, когда реакция сможет сработать. Покупки сразу
+     * считаются выполненными, чтобы не копились в очереди заявок.
+     */
+    async createReward({ title, cost }) {
+        const auth = await this.getAuth();
+        if (!auth?.userId) throw new Error("Войдите в Twitch");
+        try {
+            const data = await this.helix(
+                "POST",
+                `/channel_points/custom_rewards?broadcaster_id=${encodeURIComponent(auth.userId)}`,
+                { title, cost, is_enabled: false, should_redemptions_skip_request_queue: true }
+            );
+            const r = data.data?.[0];
+            if (!r) throw new Error("Twitch не вернул созданную награду");
+            return { id: r.id, title: r.title, cost: Number(r.cost) || 0, enabled: Boolean(r.is_enabled), manageable: true };
+        } catch (error) {
+            if (/DUPLICATE/i.test(error.message)) {
+                error.message = `Награда «${title}» уже есть на канале. Удалите старую в панели Twitch или выберите другое название`;
+            } else if (error.status === 403) {
+                error.message = "Twitch не даёт создать награду: баллы канала есть только у компаньонов и партнёров";
+            }
+            throw error;
+        }
+    }
+
+    async setRewardEnabled(rewardId, enabled) {
+        const auth = await this.getAuth();
+        if (!auth?.userId) throw new Error("Войдите в Twitch");
+        await this.helix(
+            "PATCH",
+            `/channel_points/custom_rewards?broadcaster_id=${encodeURIComponent(auth.userId)}&id=${encodeURIComponent(rewardId)}`,
+            { is_enabled: Boolean(enabled) }
+        );
     }
 }
 
-module.exports = { TwitchEventSub, REQUIRED_SCOPE };
+// Чтение покупок (EventSub) и управление наградами программы.
+const MANAGE_SCOPE = "channel:manage:redemptions";
+
+module.exports = { TwitchEventSub, REQUIRED_SCOPE, MANAGE_SCOPE };

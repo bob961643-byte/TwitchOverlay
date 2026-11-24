@@ -295,6 +295,7 @@ onOverlaySettings: (callback) => {
     addVeadoThrowItems: () => ipcRenderer.invoke("veado-add-throw-items"),
     removeVeadoThrowItem: (id) => ipcRenderer.invoke("veado-remove-throw-item", id),
     getVeadoRewards: () => ipcRenderer.invoke("veado-get-rewards"),
+    createVeadoReward: (title, cost) => ipcRenderer.invoke("veado-create-reward", { title, cost }),
     pickVeadoHandImage: () => ipcRenderer.invoke("veado-pick-hand-image"),
     onVeadoStatus: (callback) => ipcRenderer.on("veado-status", (event, status) => callback(status)),
 

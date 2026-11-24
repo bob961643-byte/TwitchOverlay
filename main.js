@@ -119,9 +119,10 @@ const crypto = require("crypto");
 const tmi = require("tmi.js");
 const WebSocket = require("ws");
 const { VeadotubeClient } = require("./veadotube");
-const { TwitchEventSub, REQUIRED_SCOPE: REDEMPTIONS_SCOPE } = require("./twitch-eventsub");
+const { TwitchEventSub, REQUIRED_SCOPE: REDEMPTIONS_SCOPE, MANAGE_SCOPE: REWARDS_MANAGE_SCOPE } = require("./twitch-eventsub");
 const { ObsClient } = require("./obs-client");
 const { AvatarEffects, EFFECTS } = require("./avatar-effects");
+const { computeWantedRewards } = require("./reward-sync");
 
 let mainWindow = null;
 let overlayWindow = null;
@@ -677,9 +678,11 @@ async function startTwitchLogin() {
                             client_id:
                                 CLIENT_ID,
 
-                            // channel:read:redemptions — награды за баллы для veadotube.
+                            // channel:read:redemptions — покупки наград за баллы (EventSub);
+                            // channel:manage:redemptions — создавать награды программы
+                            // и выключать их, когда реакция не может сработать.
                             scopes:
-                                "chat:read chat:edit channel:read:redemptions"
+                                "chat:read chat:edit channel:read:redemptions channel:manage:redemptions"
 
                         })
                 }
@@ -843,8 +846,10 @@ async function pollTwitchToken(
             await validateTwitchToken();
             restartAutoChatStatusCheck();
 
-            // Новый вход мог выдать разрешение на награды — переподключаем EventSub.
+            // Новый вход мог выдать разрешение на награды — переподключаем EventSub
+            // и заново читаем награды программы.
             twitchEventSub.stop();
+            rewardSync.manageable = null;
             syncVeadoServices();
 
             if (mainWindow) {
@@ -2797,8 +2802,11 @@ ipcMain.on(
 
         await disconnectFromTwitchChat();
 
+        // Пока токен ещё есть — выключаем награды программы.
+        await disableAllRewards();
         deleteTwitchToken();
         twitchEventSub.stop();
+        rewardSync.manageable = null;
         sendVeadoStatus();
 
 
@@ -3982,6 +3990,123 @@ function hasRedemptionsScope() {
     return Array.isArray(twitchToken?.scopes) && twitchToken.scopes.includes(REDEMPTIONS_SCOPE);
 }
 
+function hasRewardsManageScope() {
+    return Array.isArray(twitchToken?.scopes) && twitchToken.scopes.includes(REWARDS_MANAGE_SCOPE);
+}
+
+/* ---------- награды программы: включены, только пока реакция сработает ----------
+   Twitch разрешает менять только награды, созданные этой программой.
+   Такая награда включена, если программа запущена, EventSub подключён,
+   реакции включены и подключено то, что нужно её правилу: OBS для эффекта,
+   veadotube для состояния. Остальные награды программы — выключены. */
+
+const REWARD_SYNC_DELAY_MS = 800;
+const rewardSync = {
+    manageable: null, // Map id -> { title, cost, enabled } или null, пока не загружено
+    timer: null,
+    running: false,
+    rerun: false,
+    error: "",
+    shuttingDown: false
+};
+
+function wantedRewardStates() {
+    if (!rewardSync.manageable) return new Map();
+    return computeWantedRewards({
+        manageableIds: rewardSync.manageable.keys(),
+        rules: veadoSettings.rules,
+        ready: !rewardSync.shuttingDown && veadoSettings.enabled && twitchEventSub.state === "connected",
+        obsReady: obsClient.connected && Boolean(veadoSettings.obsSource),
+        veadoReady: veadotube.connected
+    });
+}
+
+function getRewardSyncStatus() {
+    const list = rewardSync.manageable ? [...rewardSync.manageable.values()] : [];
+    return {
+        loaded: Boolean(rewardSync.manageable),
+        manageScope: hasRewardsManageScope(),
+        total: list.length,
+        enabled: list.filter((r) => r.enabled).length,
+        enabledTitles: list.filter((r) => r.enabled).map((r) => r.title),
+        error: rewardSync.error
+    };
+}
+
+function scheduleRewardSync(delayMs = REWARD_SYNC_DELAY_MS) {
+    if (rewardSync.shuttingDown) return;
+    clearTimeout(rewardSync.timer);
+    rewardSync.timer = setTimeout(() => {
+        rewardSync.timer = null;
+        syncRewards().catch((error) => console.error("Награды:", error?.message || error));
+    }, delayMs);
+}
+
+async function loadManageableRewards() {
+    const list = await twitchEventSub.getManageableRewards();
+    rewardSync.manageable = new Map(list.map((r) => [r.id, r]));
+}
+
+async function syncRewards() {
+    if (!twitchToken?.accessToken || !hasRewardsManageScope()) return;
+    if (rewardSync.running) {
+        rewardSync.rerun = true;
+        return;
+    }
+    rewardSync.running = true;
+    const before = JSON.stringify(getRewardSyncStatus());
+    try {
+        if (!rewardSync.manageable) await loadManageableRewards();
+        let failed = "";
+        for (const [id, want] of wantedRewardStates()) {
+            const reward = rewardSync.manageable.get(id);
+            if (!reward || reward.enabled === want) continue;
+            try {
+                await twitchEventSub.setRewardEnabled(id, want);
+                reward.enabled = want;
+                console.log(`Награда «${reward.title}» ${want ? "включена" : "выключена"}`);
+            } catch (error) {
+                if (error.status === 404) {
+                    // Награду удалили в панели Twitch.
+                    rewardSync.manageable.delete(id);
+                } else {
+                    failed = `Не удалось ${want ? "включить" : "выключить"} «${reward.title}»: ${error.message}`;
+                }
+            }
+        }
+        rewardSync.error = failed;
+        // При ошибке сети пробуем снова чуть позже.
+        if (failed && !rewardSync.shuttingDown) scheduleRewardSync(10000);
+    } catch (error) {
+        rewardSync.error = `Не удалось получить награды программы: ${error?.message || error}`;
+        if (!rewardSync.shuttingDown) scheduleRewardSync(10000);
+    } finally {
+        rewardSync.running = false;
+        if (JSON.stringify(getRewardSyncStatus()) !== before) sendVeadoStatus();
+        if (rewardSync.rerun) {
+            rewardSync.rerun = false;
+            scheduleRewardSync(0);
+        }
+    }
+}
+
+// Выключает все награды программы (не дольше timeoutMs) — перед выходом
+// из программы или из аккаунта Twitch, когда включить их обратно будет некому.
+async function disableAllRewards(timeoutMs = 3000) {
+    clearTimeout(rewardSync.timer);
+    if (!twitchToken?.accessToken) return;
+    const enabled = rewardSync.manageable
+        ? [...rewardSync.manageable.entries()].filter(([, r]) => r.enabled)
+        : [];
+    if (!enabled.length) return;
+    await Promise.race([
+        Promise.all(enabled.map(([id, r]) => twitchEventSub.setRewardEnabled(id, false)
+            .then(() => { r.enabled = false; })
+            .catch((error) => console.error(`Не удалось выключить «${r.title}» при выходе:`, error?.message || error)))),
+        new Promise((resolve) => setTimeout(resolve, timeoutMs))
+    ]);
+}
+
 function getVeadoStatus() {
     return {
         settings: veadoSettings,
@@ -3992,7 +4117,9 @@ function getVeadoStatus() {
         queueLength: reactionQueue.length + (reactionActive ? 1 : 0),
         eventSub: twitchEventSub.getStatus(),
         twitchLoggedIn: Boolean(twitchToken?.accessToken),
-        redemptionsScope: hasRedemptionsScope()
+        // Для наград нужны оба разрешения: чтение покупок и управление наградами.
+        redemptionsScope: hasRedemptionsScope() && hasRewardsManageScope(),
+        rewardSync: getRewardSyncStatus()
     };
 }
 
@@ -4004,6 +4131,11 @@ function sendVeadoStatus() {
 
 veadotube.on("status", sendVeadoStatus);
 twitchEventSub.on("status", sendVeadoStatus);
+
+// Любая смена подключений может включить или выключить награды.
+veadotube.on("status", () => scheduleRewardSync());
+twitchEventSub.on("status", () => scheduleRewardSync());
+obsClient.on("status", () => scheduleRewardSync());
 
 // veadotube и EventSub работают, только пока интеграция включена;
 // EventSub нужен лишь при наличии реакций на награды.
@@ -4022,6 +4154,7 @@ function syncVeadoServices() {
     }
 
     sendVeadoStatus();
+    scheduleRewardSync();
 }
 
 function stopVeadoServices() {
@@ -4290,11 +4423,15 @@ ipcMain.handle("veado-get-rewards", async () => {
     if (!twitchToken?.accessToken) {
         return { success: false, error: "Сначала войдите в Twitch" };
     }
-    if (!hasRedemptionsScope()) {
-        return { success: false, needsRelogin: true, error: "Войдите в Twitch заново, чтобы разрешить чтение наград" };
+    if (!hasRedemptionsScope() || !hasRewardsManageScope()) {
+        return { success: false, needsRelogin: true, error: "Войдите в Twitch заново, чтобы разрешить награды за баллы" };
     }
     try {
-        return { success: true, rewards: await twitchEventSub.getRewards() };
+        const rewards = await twitchEventSub.getRewards();
+        // Заодно обновляем список наград программы для синхронизации.
+        rewardSync.manageable = new Map(rewards.filter((r) => r.manageable).map((r) => [r.id, r]));
+        scheduleRewardSync();
+        return { success: true, rewards };
     } catch (error) {
         const notAffiliate = error?.status === 403;
         return {
@@ -4303,6 +4440,27 @@ ipcMain.handle("veado-get-rewards", async () => {
                 ? "Twitch не отдаёт награды: баллы канала есть только у компаньонов и партнёров"
                 : (error?.message || String(error))
         };
+    }
+});
+
+// Создать награду от имени программы — только такими Twitch разрешает управлять.
+ipcMain.handle("veado-create-reward", async (_event, { title, cost } = {}) => {
+    const cleanTitle = String(title || "").trim().slice(0, 45);
+    const cleanCost = Math.floor(Number(cost) || 0);
+    if (!cleanTitle) return { success: false, error: "Введите название награды" };
+    if (cleanCost < 1) return { success: false, error: "Цена — от 1 балла" };
+    if (!twitchToken?.accessToken) return { success: false, error: "Сначала войдите в Twitch" };
+    if (!hasRewardsManageScope()) {
+        return { success: false, needsRelogin: true, error: "Войдите в Twitch заново, чтобы разрешить управление наградами" };
+    }
+    try {
+        const reward = await twitchEventSub.createReward({ title: cleanTitle, cost: cleanCost });
+        if (!rewardSync.manageable) rewardSync.manageable = new Map();
+        rewardSync.manageable.set(reward.id, reward);
+        scheduleRewardSync();
+        return { success: true, reward };
+    } catch (error) {
+        return { success: false, error: error?.message || String(error) };
     }
 });
 
@@ -4518,8 +4676,34 @@ function createWindow() {
    CLOSE ALL WINDOWS
 ========================= */
 
-app.on("before-quit", () => {
+// Выключение наград при выходе: none → pending → done.
+let rewardsShutdown = "none";
+
+app.on("before-quit", (event) => {
     app.isQuitting = true;
+
+    // Сначала выключаем награды программы, чтобы зрители не тратили баллы,
+    // пока программа закрыта. Повторные попытки выйти (window-all-closed)
+    // ждут того же выключения. При установке обновления не задерживаемся:
+    // награды выключатся при следующем запуске.
+    rewardSync.shuttingDown = true;
+    const hasEnabledRewards = rewardSync.manageable &&
+        [...rewardSync.manageable.values()].some((r) => r.enabled);
+    if (rewardsShutdown === "pending") {
+        event.preventDefault();
+        return;
+    }
+    if (rewardsShutdown === "none" && hasEnabledRewards && !updateInstallScheduled) {
+        rewardsShutdown = "pending";
+        event.preventDefault();
+        disableAllRewards().finally(() => {
+            rewardsShutdown = "done";
+            app.quit();
+        });
+        return;
+    }
+    rewardsShutdown = "done";
+
     if (autoChatStatusTimer) {
         clearInterval(autoChatStatusTimer);
         autoChatStatusTimer = null;

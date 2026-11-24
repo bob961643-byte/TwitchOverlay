@@ -565,6 +565,19 @@ body.theme-light .nav-item { color:#4d5360; }
     min-width: 0;
 }
 
+.veado-create-reward {
+    display: grid;
+    grid-template-columns: minmax(120px, 1fr) 80px auto auto;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+}
+
+.veado-create-reward .input {
+    width: 100%;
+    min-width: 0;
+}
+
 .veado-effect-cell {
     display: flex;
     flex-direction: column;
@@ -3468,17 +3481,94 @@ if(window.electronAPI?.onOverlaySettings)window.electronAPI.onOverlaySettings(ap
             setDot(rewardsStatusEl, ORANGE, "Войдите в Twitch");
         } else if (needsRelogin) {
             setDot(rewardsStatusEl, ORANGE, "Нужен повторный вход");
-            rewardsHintEl.textContent = "Войдите в Twitch ещё раз и разрешите чтение наград за баллы";
+            rewardsHintEl.textContent = "Войдите в Twitch ещё раз и разрешите чтение и управление наградами за баллы";
         } else if (!usesRewards) {
             setDot(rewardsStatusEl, GREY, "Не используется");
             rewardsHintEl.textContent = "Подключится, когда появится реакция на награду";
         } else {
             const es = status.eventSub || {};
             setDot(rewardsStatusEl, es.state === "connected" ? GREEN : ORANGE, es.message || "Ожидание…");
-            rewardsHintEl.textContent = rewardsError || "Список наград берётся из вашего канала";
+            rewardsHintEl.textContent = rewardsError || rewardSyncText();
         }
 
         renderRules();
+    }
+
+    // Что сейчас с наградами программы: сколько включено и что не управляется.
+    function rewardSyncText() {
+        const sync = status?.rewardSync || {};
+        const parts = [];
+        if (sync.loaded && sync.total) {
+            parts.push(sync.enabled
+                ? `Включены: ${sync.enabledTitles.join(", ")}. Остальные награды программы выключены, пока их реакция не может сработать`
+                : "Награды программы выключены: реакции сейчас не могут сработать");
+        } else {
+            parts.push("Создавайте награды кнопкой «+ Создать новую награду…» — программа включает их, только пока реакция может сработать");
+        }
+        // Награды из панели Twitch программа выключать не может.
+        const foreign = settings.rules
+            .filter((r) => r.type === "reward" && r.rewardId)
+            .map((r) => (rewards || []).find((x) => x.id === r.rewardId))
+            .filter((r) => r && !r.manageable)
+            .map((r) => `«${r.title}»`);
+        if (foreign.length) {
+            parts.push(`${[...new Set(foreign)].join(", ")} созданы в панели Twitch — их программа не выключает`);
+        }
+        if (sync.error) parts.push(sync.error);
+        return parts.join(". ");
+    }
+
+    let creatingRewardFor = null;
+
+    // Форма «название + цена» для создания награды прямо из реакции.
+    function createRewardForm(rule) {
+        const wrap = document.createElement("div");
+        wrap.className = "veado-create-reward";
+        const name = document.createElement("input");
+        name.className = "input";
+        name.placeholder = "Название награды";
+        name.maxLength = 45;
+        const cost = document.createElement("input");
+        cost.className = "input";
+        cost.type = "number";
+        cost.min = "1";
+        cost.placeholder = "Цена";
+        cost.value = "100";
+        const create = document.createElement("button");
+        create.className = "small-button";
+        create.textContent = "Создать";
+        const cancel = document.createElement("button");
+        cancel.className = "small-button";
+        cancel.textContent = "Отмена";
+
+        create.addEventListener("click", async () => {
+            create.disabled = true;
+            create.textContent = "Создаю…";
+            const result = await api.createVeadoReward(name.value, Number(cost.value)).catch((e) => ({ success: false, error: e?.message }));
+            if (!result?.success) {
+                create.disabled = false;
+                create.textContent = "Создать";
+                window.showToast?.(result?.error || "Не удалось создать награду");
+                return;
+            }
+            rule.rewardId = result.reward.id;
+            rule.rewardTitle = result.reward.title;
+            creatingRewardFor = null;
+            rewards = [...(rewards || []), result.reward].sort((a, b) => a.cost - b.cost);
+            scheduleSave();
+            document.activeElement?.blur?.();
+            renderRules();
+            window.showToast?.(`Награда «${result.reward.title}» создана`);
+        });
+        cancel.addEventListener("click", () => {
+            creatingRewardFor = null;
+            document.activeElement?.blur?.();
+            renderRules();
+        });
+
+        wrap.append(name, cost, create, cancel);
+        setTimeout(() => name.focus(), 0);
+        return wrap;
     }
 
     function renderRules() {
@@ -3506,7 +3596,9 @@ if(window.electronAPI?.onOverlaySettings)window.electronAPI.onOverlaySettings(ap
             });
 
             let target;
-            if (rule.type === "reward") {
+            if (rule.type === "reward" && creatingRewardFor === rule.id) {
+                target = createRewardForm(rule);
+            } else if (rule.type === "reward") {
                 target = document.createElement("select");
                 target.className = "select";
                 target.append(option("", rewards ? "Выберите награду" : "Награды не загружены", !rule.rewardId));
@@ -3514,11 +3606,24 @@ if(window.electronAPI?.onOverlaySettings)window.electronAPI.onOverlaySettings(ap
                 if (rule.rewardId && !list.some((r) => r.id === rule.rewardId)) {
                     target.append(option(rule.rewardId, rule.rewardTitle || "Сохранённая награда", true));
                 }
-                list.forEach((r) => target.append(option(r.id, `${r.title} · ${r.cost}`, r.id === rule.rewardId)));
+                // Программа включает и выключает только свои награды — помечаем их.
+                list.forEach((r) => target.append(option(
+                    r.id,
+                    `${r.title} · ${r.cost}${r.manageable ? "" : " · из панели Twitch"}`,
+                    r.id === rule.rewardId
+                )));
+                target.append(option("__create__", "+ Создать новую награду…", false));
                 target.addEventListener("change", () => {
+                    if (target.value === "__create__") {
+                        creatingRewardFor = rule.id;
+                        target.blur();
+                        renderRules();
+                        return;
+                    }
                     rule.rewardId = target.value;
                     rule.rewardTitle = (rewards || []).find((r) => r.id === target.value)?.title || "";
                     scheduleSave();
+                    renderStatus();
                 });
             } else if (rule.type === "sub") {
                 target = document.createElement("div");
