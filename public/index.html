@@ -550,13 +550,24 @@ body.theme-light .nav-item { color:#4d5360; }
     justify-content: flex-end;
 }
 
+#veadoRules {
+    container: veado-rules / inline-size;
+}
+
 .veado-rule {
     display: grid;
-    grid-template-columns: 160px minmax(140px, 1fr) minmax(130px, 1fr) minmax(130px, 1fr) 88px auto auto;
+    grid-template-columns: 150px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 88px auto;
     align-items: center;
     gap: 8px;
     padding: 10px 16px;
     border-top: 1px solid rgba(255,255,255,.035);
+}
+
+/* Узкое окно: строка реакции раскладывается в две колонки. */
+@container veado-rules (max-width: 860px) {
+    .veado-rule {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
 }
 
 .veado-rule .select,
@@ -565,17 +576,48 @@ body.theme-light .nav-item { color:#4d5360; }
     min-width: 0;
 }
 
-.veado-create-reward {
-    display: grid;
-    grid-template-columns: minmax(120px, 1fr) 80px auto auto;
+.veado-reward-cell {
+    display: flex;
     gap: 6px;
-    align-items: center;
     min-width: 0;
 }
 
-.veado-create-reward .input {
-    width: 100%;
+.veado-reward-cell .select {
+    flex: 1 1 auto;
+}
+
+.veado-reward-cell .small-button {
+    flex: 0 0 auto;
+}
+
+.veado-rule-buttons {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+}
+
+/* Форма создания награды — отдельной строкой на всю ширину реакции. */
+.veado-create-reward {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: rgba(255,255,255,.02);
     min-width: 0;
+}
+
+.veado-create-reward .input.reward-name {
+    flex: 1 1 180px;
+    width: auto;
+}
+
+.veado-create-reward .input.reward-cost {
+    flex: 0 0 90px;
+    width: 90px;
 }
 
 .veado-effect-cell {
@@ -3503,7 +3545,7 @@ if(window.electronAPI?.onOverlaySettings)window.electronAPI.onOverlaySettings(ap
                 ? `Включены: ${sync.enabledTitles.join(", ")}. Остальные награды программы выключены, пока их реакция не может сработать`
                 : "Награды программы выключены: реакции сейчас не могут сработать");
         } else {
-            parts.push("Создавайте награды кнопкой «+ Создать новую награду…» — программа включает их, только пока реакция может сработать");
+            parts.push("Создавайте награды кнопкой «+ Создать» в реакции — программа включает их, только пока реакция может сработать");
         }
         // Награды из панели Twitch программа выключать не может.
         const foreign = settings.rules
@@ -3525,14 +3567,15 @@ if(window.electronAPI?.onOverlaySettings)window.electronAPI.onOverlaySettings(ap
         const wrap = document.createElement("div");
         wrap.className = "veado-create-reward";
         const name = document.createElement("input");
-        name.className = "input";
-        name.placeholder = "Название награды";
+        name.className = "input reward-name";
+        name.placeholder = "Название новой награды";
         name.maxLength = 45;
         const cost = document.createElement("input");
-        cost.className = "input";
+        cost.className = "input reward-cost";
         cost.type = "number";
         cost.min = "1";
         cost.placeholder = "Цена";
+        cost.title = "Цена в баллах канала";
         cost.value = "100";
         const create = document.createElement("button");
         create.className = "small-button";
@@ -3566,6 +3609,11 @@ if(window.electronAPI?.onOverlaySettings)window.electronAPI.onOverlaySettings(ap
             renderRules();
         });
 
+        [name, cost].forEach((input) => input.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" && !create.disabled) create.click();
+            if (e.key === "Escape") cancel.click();
+        }));
+
         wrap.append(name, cost, create, cancel);
         setTimeout(() => name.focus(), 0);
         return wrap;
@@ -3596,35 +3644,42 @@ if(window.electronAPI?.onOverlaySettings)window.electronAPI.onOverlaySettings(ap
             });
 
             let target;
-            if (rule.type === "reward" && creatingRewardFor === rule.id) {
-                target = createRewardForm(rule);
-            } else if (rule.type === "reward") {
-                target = document.createElement("select");
-                target.className = "select";
-                target.append(option("", rewards ? "Выберите награду" : "Награды не загружены", !rule.rewardId));
+            let createForm = null;
+            if (rule.type === "reward") {
+                target = document.createElement("div");
+                target.className = "veado-reward-cell";
+                const select = document.createElement("select");
+                select.className = "select";
+                select.append(option("", rewards ? "Выберите награду" : "Награды не загружены", !rule.rewardId));
                 const list = rewards || [];
                 if (rule.rewardId && !list.some((r) => r.id === rule.rewardId)) {
-                    target.append(option(rule.rewardId, rule.rewardTitle || "Сохранённая награда", true));
+                    select.append(option(rule.rewardId, rule.rewardTitle || "Сохранённая награда", true));
                 }
                 // Программа включает и выключает только свои награды — помечаем их.
-                list.forEach((r) => target.append(option(
+                list.forEach((r) => select.append(option(
                     r.id,
                     `${r.title} · ${r.cost}${r.manageable ? "" : " · из панели Twitch"}`,
                     r.id === rule.rewardId
                 )));
-                target.append(option("__create__", "+ Создать новую награду…", false));
-                target.addEventListener("change", () => {
-                    if (target.value === "__create__") {
-                        creatingRewardFor = rule.id;
-                        target.blur();
-                        renderRules();
-                        return;
-                    }
-                    rule.rewardId = target.value;
-                    rule.rewardTitle = (rewards || []).find((r) => r.id === target.value)?.title || "";
+                select.addEventListener("change", () => {
+                    rule.rewardId = select.value;
+                    rule.rewardTitle = (rewards || []).find((r) => r.id === select.value)?.title || "";
                     scheduleSave();
                     renderStatus();
                 });
+
+                const createButton = document.createElement("button");
+                createButton.className = "small-button";
+                createButton.textContent = "+ Создать";
+                createButton.title = "Создать новую награду за баллы для этой реакции";
+                const isOpen = creatingRewardFor === rule.id;
+                createButton.disabled = isOpen;
+                createButton.addEventListener("click", () => {
+                    creatingRewardFor = rule.id;
+                    renderRules();
+                });
+                target.append(select, createButton);
+                if (isOpen) createForm = createRewardForm(rule);
             } else if (rule.type === "sub") {
                 target = document.createElement("div");
                 target.className = "setting-description";
@@ -3712,7 +3767,12 @@ if(window.electronAPI?.onOverlaySettings)window.electronAPI.onOverlaySettings(ap
                 renderRules();
             });
 
-            row.append(type, target, effectCell, state, durationWrap, test, remove);
+            const buttons = document.createElement("div");
+            buttons.className = "veado-rule-buttons";
+            buttons.append(test, remove);
+
+            row.append(type, target, effectCell, state, durationWrap, buttons);
+            if (createForm) row.append(createForm);
             rulesEl.append(row);
         });
     }
