@@ -1,7 +1,7 @@
 /* =========================
    ОТСЛЕЖИВАНИЕ ФОЛЛОВЕРОВ
    Twitch сообщает только о новых фолловерах, а об отписках — нет.
-   Поэтому программа время от времени забирает полный список фолловеров
+   Поэтому при каждом запуске программа забирает полный список фолловеров
    и сравнивает его с прошлым: кто появился — подписался, кто пропал —
    отписался (или его аккаунт удалён/заблокирован — это проверяем отдельно).
    Список и история хранятся в файле, так что отписки, случившиеся,
@@ -57,7 +57,6 @@ class FollowerTracker {
         const data = load() || {};
         this.settings = {
             enabled: data.settings?.enabled !== false,
-            intervalMin: clampInterval(data.settings?.intervalMin),
             notify: data.settings?.notify !== false
         };
         this.userId = data.userId || "";
@@ -70,46 +69,47 @@ class FollowerTracker {
         this.message = "";
         this.timer = null;
         this.checking = null;
-        this.stopped = true;
     }
 
-    start() {
-        this.stopped = false;
-        this.schedule(3000);
+    /**
+     * Проверка при запуске программы. Если Twitch не ответил (сеть ещё
+     * не поднялась и т.п.) — ещё пара попыток раз в минуту.
+     */
+    start({ firstDelayMs = 3000, retryMs = 60000, retries = 2 } = {}) {
+        if (!this.settings.enabled) return;
+        let left = retries;
+        const attempt = async () => {
+            this.timer = null;
+            await this.check().catch(() => {});
+            if (this.state === "error" && left-- > 0) this.later(attempt, retryMs);
+        };
+        this.later(attempt, firstDelayMs);
+    }
+
+    later(fn, delay) {
+        clearTimeout(this.timer);
+        this.timer = setTimeout(fn, delay);
+        this.timer.unref?.();
     }
 
     stop() {
-        this.stopped = true;
         clearTimeout(this.timer);
         this.timer = null;
-    }
-
-    schedule(delayMs) {
-        clearTimeout(this.timer);
-        this.timer = null;
-        if (this.stopped || !this.settings.enabled) return;
-        const delay = delayMs ?? this.settings.intervalMin * 60 * 1000;
-        this.nextCheck = this.now() + delay;
-        this.timer = setTimeout(() => this.check().catch(() => {}), delay);
-        this.timer.unref?.();
     }
 
     setSettings(next = {}) {
         const wasEnabled = this.settings.enabled;
         if (typeof next.enabled === "boolean") this.settings.enabled = next.enabled;
-        if (next.intervalMin !== undefined) this.settings.intervalMin = clampInterval(next.intervalMin);
         if (typeof next.notify === "boolean") this.settings.notify = next.notify;
         this.persist();
         if (!this.settings.enabled) {
-            clearTimeout(this.timer);
-            this.timer = null;
+            this.stop();
             this.state = "disabled";
             this.message = "";
         } else if (!wasEnabled) {
+            // Только что включили — проверяем сразу.
             this.state = "idle";
-            this.schedule(500);
-        } else {
-            this.schedule();
+            this.check().catch(() => {});
         }
         this.emitStatus();
         return this.getStatus();
@@ -126,7 +126,6 @@ class FollowerTracker {
         if (!this.checking) {
             this.checking = this.runCheck().finally(() => {
                 this.checking = null;
-                this.schedule();
                 this.emitStatus();
             });
         }
@@ -157,7 +156,7 @@ class FollowerTracker {
         }
 
         if (!isCompleteList(list.followers.size, list.total)) {
-            this.setState("error", `Twitch вернул неполный список (${list.followers.size} из ${list.total}) — сравню при следующей проверке`);
+            this.setState("error", `Twitch вернул неполный список (${list.followers.size} из ${list.total}) — изменения не записаны, нажмите «Проверить сейчас» позже`);
             return { success: false, error: this.message };
         }
 
@@ -175,7 +174,6 @@ class FollowerTracker {
                     name: u.name,
                     followedAt: u.followedAt,
                     at,
-                    since: this.lastCheck || 0,
                     gone: gone.has(u.id)
                 })),
                 ...added.map((u) => ({
@@ -184,9 +182,9 @@ class FollowerTracker {
                     login: u.login,
                     name: u.name,
                     followedAt: u.followedAt,
-                    at: Date.parse(u.followedAt) || at
+                    at
                 }))
-            ].sort((a, b) => b.at - a.at);
+            ];
         }
 
         this.userId = auth.userId;
@@ -259,7 +257,6 @@ class FollowerTracker {
             message: this.message,
             total: this.hasBaseline ? this.total : null,
             lastCheck: this.lastCheck,
-            nextCheck: this.timer ? this.nextCheck : 0,
             events: this.events
         };
     }
@@ -280,12 +277,6 @@ class FollowerTracker {
 function unpackUser(id, u) {
     if (Array.isArray(u)) return { id, login: u[0] || "", name: u[1] || u[0] || "", followedAt: u[2] || "" };
     return { id, login: u?.login || "", name: u?.name || u?.login || "", followedAt: u?.followedAt || "" };
-}
-
-function clampInterval(value) {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return 2;
-    return Math.min(60, Math.max(1, Math.round(n)));
 }
 
 module.exports = { FollowerTracker, FOLLOWERS_SCOPE, diffFollowers, isCompleteList };
