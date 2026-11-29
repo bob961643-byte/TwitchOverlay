@@ -667,6 +667,130 @@ body.theme-light .nav-item { color:#4d5360; }
     font-size: 12px;
 }
 
+/* =========================
+   FOLLOWERS
+========================= */
+
+.followers-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    border-top: 1px solid rgba(255,255,255,.035);
+}
+
+.followers-toolbar .input {
+    flex: 1 1 180px;
+    min-width: 0;
+}
+
+.followers-filter {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.followers-filter button {
+    border: 0;
+    background: var(--input);
+    color: var(--muted);
+    padding: 7px 12px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.followers-filter button + button {
+    border-left: 1px solid var(--border);
+}
+
+.followers-filter button.active {
+    background: var(--active);
+    color: var(--text);
+}
+
+.followers-day {
+    padding: 10px 16px 4px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+}
+
+.followers-event {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 16px;
+    border-top: 1px solid rgba(255,255,255,.035);
+}
+
+.followers-badge {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 16px;
+}
+
+.followers-event.follow .followers-badge {
+    background: rgba(46, 204, 113, .16);
+    color: #2ecc71;
+}
+
+.followers-event.unfollow .followers-badge {
+    background: rgba(231, 76, 60, .16);
+    color: #ff6b5b;
+}
+
+.followers-name {
+    color: var(--text);
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.followers-name .followers-login {
+    color: var(--muted);
+    font-size: 12px;
+    margin-left: 6px;
+}
+
+.followers-detail {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.followers-time {
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.followers-empty {
+    padding: 18px 16px;
+    color: var(--muted);
+    font-size: 13px;
+    border-top: 1px solid rgba(255,255,255,.035);
+}
+
+.followers-nav-badge {
+    margin-left: auto;
+    min-width: 18px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--purple);
+    color: #fff;
+    font-size: 11px;
+    text-align: center;
+}
+
 .veado-rule .veado-remove {
     width: 34px;
     padding: 7px 0;
@@ -1003,6 +1127,16 @@ copyObsBrowserSourceUrl?.addEventListener("click", async () => {
         <span>veadotube</span>
     </button>
 
+    <button class="nav-item" data-page="followers">
+        <span class="nav-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+                <circle cx="9" cy="7" r="4"/>
+                <path d="M19 8v6M22 11h-6"/>
+            </svg>
+        </span>
+        <span>Фолловеры</span>
+    </button>
     <button class="nav-item" data-page="about">
         <span class="nav-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1707,6 +1841,71 @@ copyObsBrowserSourceUrl?.addEventListener("click", async () => {
 <!-- =========================
      ABOUT
 ========================= -->
+
+<section class="page" id="page-followers">
+
+<h1 class="page-title">Фолловеры</h1>
+
+<div class="section">
+    <div class="section-title">Отслеживание</div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label">Следить за фолловерами</div>
+            <div class="setting-description" id="followersStatusText">Программа сравнивает список фолловеров канала и показывает, кто подписался и кто отписался</div>
+        </div>
+        <div class="veado-actions">
+            <div class="status" id="followersStatus"><span class="status-dot"></span>—</div>
+            <div class="switch on" id="followersEnabled" data-managed="true"></div>
+        </div>
+    </div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label">Проверять каждые</div>
+            <div class="setting-description">Отписки видны только при проверке. Отписки, пока программа закрыта, появятся при следующем запуске</div>
+        </div>
+        <select class="select" id="followersInterval">
+            <option value="1">1 минуту</option>
+            <option value="2">2 минуты</option>
+            <option value="5">5 минут</option>
+            <option value="10">10 минут</option>
+            <option value="30">30 минут</option>
+            <option value="60">1 час</option>
+        </select>
+    </div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label">Уведомления Windows</div>
+            <div class="setting-description">Всплывающее уведомление, когда кто-то подписался или отписался</div>
+        </div>
+        <div class="switch on" id="followersNotify" data-managed="true"></div>
+    </div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label" id="followersTotal">Фолловеров: —</div>
+            <div class="setting-description" id="followersLastCheck">Ещё не проверялось</div>
+        </div>
+        <div class="veado-actions">
+            <button class="small-button" id="followersRelogin" hidden>Войти заново</button>
+            <button class="small-button" id="followersCheck">Проверить сейчас</button>
+        </div>
+    </div>
+</div>
+
+<div class="section">
+    <div class="section-title">История</div>
+    <div class="followers-toolbar">
+        <div class="followers-filter" id="followersFilter">
+            <button class="active" data-filter="all">Все</button>
+            <button data-filter="follow">Подписались</button>
+            <button data-filter="unfollow">Отписались</button>
+        </div>
+        <input class="input" id="followersSearch" placeholder="Поиск по нику">
+        <button class="small-button" id="followersClear">Очистить</button>
+    </div>
+    <div id="followersEvents"></div>
+</div>
+
+</section>
 
 <section class="page" id="page-about">
 
@@ -3879,6 +4078,265 @@ if(window.electronAPI?.onOverlaySettings)window.electronAPI.onOverlaySettings(ap
     } catch (error) {
         console.error("Не удалось получить версию приложения:", error);
     }
+})();
+</script>
+<script>
+/* =========================
+   ФОЛЛОВЕРЫ
+========================= */
+(() => {
+    const api = window.electronAPI;
+    if (!api?.getFollowersStatus) return;
+
+    const el = (id) => document.getElementById(id);
+    const statusEl = el("followersStatus");
+    const statusTextEl = el("followersStatusText");
+    const enabledEl = el("followersEnabled");
+    const intervalEl = el("followersInterval");
+    const notifyEl = el("followersNotify");
+    const totalEl = el("followersTotal");
+    const lastCheckEl = el("followersLastCheck");
+    const reloginEl = el("followersRelogin");
+    const checkEl = el("followersCheck");
+    const filterEl = el("followersFilter");
+    const searchEl = el("followersSearch");
+    const clearEl = el("followersClear");
+    const eventsEl = el("followersEvents");
+    const navEl = document.querySelector('.nav-item[data-page="followers"]');
+
+    const DEFAULT_TEXT = "Программа сравнивает список фолловеров канала и показывает, кто подписался и кто отписался";
+    let status = null;
+    let filter = "all";
+    let seenCount = null;
+
+    function setDot(target, color, text) {
+        target.textContent = "";
+        const dot = document.createElement("span");
+        dot.className = "status-dot";
+        dot.style.background = color;
+        target.append(dot, document.createTextNode(text));
+    }
+
+    const timeFmt = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
+    const dayFmt = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+
+    function dayLabel(ts) {
+        const d = new Date(ts).toDateString();
+        if (d === new Date().toDateString()) return "Сегодня";
+        if (d === new Date(Date.now() - 86400000).toDateString()) return "Вчера";
+        return dayFmt.format(ts);
+    }
+
+    function plural(n, one, few, many) {
+        const m10 = n % 10, m100 = n % 100;
+        if (m10 === 1 && m100 !== 11) return one;
+        if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return few;
+        return many;
+    }
+
+    // Сколько человек был фолловером.
+    function duration(fromIso, to) {
+        const from = Date.parse(fromIso);
+        if (!from) return "";
+        const days = Math.max(0, Math.floor((to - from) / 86400000));
+        if (days < 1) return "меньше дня";
+        if (days < 31) return `${days} ${plural(days, "день", "дня", "дней")}`;
+        const months = Math.floor(days / 30.44);
+        if (months < 12) return `${months} ${plural(months, "месяц", "месяца", "месяцев")}`;
+        const years = Math.floor(days / 365.25);
+        return `${years} ${plural(years, "год", "года", "лет")}`;
+    }
+
+    function ago(ts) {
+        const min = Math.round((Date.now() - ts) / 60000);
+        if (min < 1) return "только что";
+        if (min < 60) return `${min} мин назад`;
+        return `${dayLabel(ts).toLowerCase()} в ${timeFmt.format(ts)}`;
+    }
+
+    function renderEvents() {
+        const events = status?.events || [];
+        const q = searchEl.value.trim().toLowerCase();
+        const list = events.filter((e) =>
+            (filter === "all" || e.type === filter) &&
+            (!q || (e.name || "").toLowerCase().includes(q) || (e.login || "").toLowerCase().includes(q))
+        );
+        eventsEl.textContent = "";
+        clearEl.disabled = !events.length;
+
+        if (!list.length) {
+            const empty = document.createElement("div");
+            empty.className = "followers-empty";
+            empty.textContent = events.length
+                ? "Ничего не найдено"
+                : status?.total == null
+                    ? "Первая проверка запомнит текущих фолловеров. Кто подпишется или отпишется после неё — появится здесь"
+                    : "Пока никто не подписался и не отписался";
+            eventsEl.append(empty);
+            return;
+        }
+
+        let lastDay = "";
+        for (const e of list.slice(0, 500)) {
+            const day = dayLabel(e.at);
+            if (day !== lastDay) {
+                const header = document.createElement("div");
+                header.className = "followers-day";
+                header.textContent = day;
+                eventsEl.append(header);
+                lastDay = day;
+            }
+
+            const row = document.createElement("div");
+            row.className = `followers-event ${e.type}`;
+
+            const badge = document.createElement("div");
+            badge.className = "followers-badge";
+            badge.textContent = e.type === "follow" ? "+" : "−";
+
+            const info = document.createElement("div");
+            info.style.minWidth = "0";
+            const name = document.createElement("div");
+            name.className = "followers-name";
+            name.textContent = e.name || e.login || e.id;
+            if (e.login && e.login.toLowerCase() !== (e.name || "").toLowerCase()) {
+                const login = document.createElement("span");
+                login.className = "followers-login";
+                login.textContent = e.login;
+                name.append(login);
+            }
+            const detail = document.createElement("div");
+            detail.className = "followers-detail";
+            if (e.type === "follow") {
+                detail.textContent = "Подписался";
+            } else {
+                const was = duration(e.followedAt, e.at);
+                const parts = [e.gone ? "Пропал: аккаунт удалён или заблокирован Twitch" : "Отписался"];
+                if (was) parts.push(`был фолловером ${was}`);
+                detail.textContent = parts.join(" · ");
+            }
+            info.append(name, detail);
+
+            const time = document.createElement("div");
+            time.className = "followers-time";
+            if (e.type === "unfollow" && e.since && e.at - e.since > 90000) {
+                // Отписку видно только при проверке — показываем промежуток.
+                const sameDay = new Date(e.since).toDateString() === new Date(e.at).toDateString();
+                time.textContent = sameDay
+                    ? `${timeFmt.format(e.since)}–${timeFmt.format(e.at)}`
+                    : `с ${dayLabel(e.since).toLowerCase()}, ${timeFmt.format(e.since)}`;
+                time.title = `Отписка между ${new Date(e.since).toLocaleString("ru-RU")} и ${new Date(e.at).toLocaleString("ru-RU")}`;
+            } else {
+                time.textContent = timeFmt.format(e.at);
+                time.title = new Date(e.at).toLocaleString("ru-RU");
+            }
+
+            row.append(badge, info, time);
+            eventsEl.append(row);
+        }
+    }
+
+    function render(next) {
+        if (next) status = { ...status, ...next };
+        if (!status) return;
+        const s = status.settings || {};
+        enabledEl.classList.toggle("on", s.enabled !== false);
+        notifyEl.classList.toggle("on", s.notify !== false);
+        if (document.activeElement !== intervalEl) intervalEl.value = String(s.intervalMin || 2);
+
+        const needLogin = status.state === "no-scope" || (status.loggedIn && status.hasScope === false);
+        reloginEl.hidden = !needLogin;
+
+        if (status.state === "disabled") setDot(statusEl, "#7f8590", "Выключено");
+        else if (status.loggedIn === false || status.state === "no-auth") setDot(statusEl, "#f39c12", "Войдите в Twitch");
+        else if (needLogin) setDot(statusEl, "#f39c12", "Нужен повторный вход");
+        else if (status.state === "checking") setDot(statusEl, "#f39c12", "Проверка…");
+        else if (status.state === "error") setDot(statusEl, "#e74c3c", "Ошибка");
+        else if (status.state === "ok") setDot(statusEl, "#2ecc71", "Работает");
+        else setDot(statusEl, "#7f8590", "Ожидание…");
+
+        statusTextEl.textContent = needLogin
+            ? "Нажмите «Войти заново» и подтвердите вход — нужно разрешение на чтение списка фолловеров"
+            : status.loggedIn === false
+                ? "Войдите в Twitch на вкладке Twitch"
+                : status.message || DEFAULT_TEXT;
+
+        totalEl.textContent = status.total == null ? "Фолловеров: —" : `Фолловеров: ${status.total.toLocaleString("ru-RU")}`;
+        const parts = [status.lastCheck ? `Проверено ${ago(status.lastCheck)}` : "Ещё не проверялось"];
+        if (status.nextCheck && status.state !== "disabled") parts.push(`следующая проверка в ${timeFmt.format(status.nextCheck)}`);
+        lastCheckEl.textContent = parts.join(" · ");
+        checkEl.disabled = status.state === "checking";
+
+        // Счётчик новых событий на пункте меню, пока вкладка закрыта.
+        const count = (status.events || []).length;
+        if (seenCount == null || seenCount > count || navEl?.classList.contains("active")) seenCount = count;
+        updateBadge(count - seenCount);
+
+        renderEvents();
+    }
+
+    function updateBadge(n) {
+        if (!navEl) return;
+        let badge = navEl.querySelector(".followers-nav-badge");
+        if (n <= 0) { badge?.remove(); return; }
+        if (!badge) {
+            badge = document.createElement("span");
+            badge.className = "followers-nav-badge";
+            navEl.append(badge);
+        }
+        badge.textContent = n > 99 ? "99+" : String(n);
+    }
+
+    async function refresh() {
+        render(await api.getFollowersStatus().catch(() => null));
+    }
+
+    enabledEl.addEventListener("click", async () => {
+        render(await api.setFollowersSettings({ enabled: !enabledEl.classList.contains("on") }));
+    });
+    notifyEl.addEventListener("click", async () => {
+        render(await api.setFollowersSettings({ notify: !notifyEl.classList.contains("on") }));
+    });
+    intervalEl.addEventListener("change", async () => {
+        render(await api.setFollowersSettings({ intervalMin: Number(intervalEl.value) }));
+    });
+    checkEl.addEventListener("click", async () => {
+        checkEl.disabled = true;
+        const result = await api.checkFollowers().catch((e) => ({ success: false, error: e?.message }));
+        await refresh();
+        if (!result?.success) window.showToast?.(result?.error || "Не удалось проверить фолловеров");
+        else if (!result.events?.length) window.showToast?.("Изменений нет");
+    });
+    reloginEl.addEventListener("click", () => {
+        api.twitchLogin?.();
+        window.showToast?.("Подтвердите вход в открывшемся окне Twitch");
+    });
+    clearEl.addEventListener("click", async () => {
+        if (!confirm("Очистить историю подписок и отписок? Список текущих фолловеров останется.")) return;
+        await api.clearFollowersHistory();
+        await refresh();
+    });
+    filterEl.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-filter]");
+        if (!button) return;
+        filter = button.dataset.filter;
+        filterEl.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b === button));
+        renderEvents();
+    });
+    searchEl.addEventListener("input", renderEvents);
+
+    navEl?.addEventListener("click", () => {
+        seenCount = (status?.events || []).length;
+        updateBadge(0);
+        refresh();
+    });
+    api.onFollowersStatus((next) => render(next));
+    api.onTwitchLoginSuccess?.(() => refresh());
+    api.onOpenPage?.((page) => document.querySelector(`.nav-item[data-page="${page}"]`)?.click());
+
+    // «Проверено N мин назад» — обновляем раз в минуту.
+    setInterval(() => status && render(), 60000);
+    refresh();
 })();
 </script>
 </body>

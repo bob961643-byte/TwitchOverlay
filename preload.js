@@ -299,6 +299,16 @@ onOverlaySettings: (callback) => {
     pickVeadoHandImage: () => ipcRenderer.invoke("veado-pick-hand-image"),
     onVeadoStatus: (callback) => ipcRenderer.on("veado-status", (event, status) => callback(status)),
 
+    /* =========================
+       ФОЛЛОВЕРЫ
+    ========================= */
+    getFollowersStatus: () => ipcRenderer.invoke("followers-get-status"),
+    checkFollowers: () => ipcRenderer.invoke("followers-check"),
+    setFollowersSettings: (settings) => ipcRenderer.invoke("followers-set-settings", settings),
+    clearFollowersHistory: () => ipcRenderer.invoke("followers-clear-history"),
+    onFollowersStatus: (callback) => ipcRenderer.on("followers-status", (event, status) => callback(status)),
+    onOpenPage: (callback) => ipcRenderer.on("open-page", (event, page) => callback(page)),
+
     onThirdPartyEmotesLoaded: (callback) => {
         ipcRenderer.on("third-party-emotes-loaded", (event, data) => callback(data));
     }

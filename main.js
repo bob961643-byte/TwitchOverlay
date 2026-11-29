@@ -10,7 +10,8 @@ const {
     dialog,
     Tray,
     Menu,
-    nativeImage
+    nativeImage,
+    Notification
 } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const express = require("express");
@@ -30,6 +31,9 @@ if (!gotSingleInstanceLock) {
     app.quit();
     process.exit(0);
 }
+
+// Тот же id, что у ярлыка установщика, — иначе Windows не показывает уведомления.
+if (process.platform === "win32") app.setAppUserModelId("com.twitchoverlay.app");
 
 app.on("second-instance", () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -123,6 +127,7 @@ const { TwitchEventSub, REQUIRED_SCOPE: REDEMPTIONS_SCOPE, MANAGE_SCOPE: REWARDS
 const { ObsClient } = require("./obs-client");
 const { AvatarEffects, EFFECTS } = require("./avatar-effects");
 const { computeWantedRewards } = require("./reward-sync");
+const { FollowerTracker, FOLLOWERS_SCOPE } = require("./followers");
 
 let mainWindow = null;
 let overlayWindow = null;
@@ -680,9 +685,10 @@ async function startTwitchLogin() {
 
                             // channel:read:redemptions — покупки наград за баллы (EventSub);
                             // channel:manage:redemptions — создавать награды программы
-                            // и выключать их, когда реакция не может сработать.
+                            // и выключать их, когда реакция не может сработать;
+                            // moderator:read:followers — список фолловеров (вкладка «Фолловеры»).
                             scopes:
-                                "chat:read chat:edit channel:read:redemptions channel:manage:redemptions"
+                                "chat:read chat:edit channel:read:redemptions channel:manage:redemptions moderator:read:followers"
 
                         })
                 }
@@ -851,6 +857,7 @@ async function pollTwitchToken(
             twitchEventSub.stop();
             rewardSync.manageable = null;
             syncVeadoServices();
+            followerTracker.check().catch(() => {});
 
             if (mainWindow) {
 
@@ -3986,6 +3993,69 @@ const twitchEventSub = new TwitchEventSub({
     }
 });
 
+/* ---------- фолловеры: кто подписался и кто отписался ---------- */
+
+const followersFile = path.join(app.getPath("userData"), "followers.json");
+
+const followerTracker = new FollowerTracker({
+    helix: (method, query) => twitchEventSub.helix(method, query),
+    getAuth: async () => {
+        if (twitchToken?.accessToken && twitchSessionState !== "valid") await validateTwitchToken();
+        return getEventSubAuth();
+    },
+    load: () => {
+        try {
+            return fs.existsSync(followersFile) ? JSON.parse(fs.readFileSync(followersFile, "utf8")) : null;
+        } catch (error) {
+            console.error("Ошибка загрузки фолловеров:", error);
+            return null;
+        }
+    },
+    save: (data) => {
+        try {
+            fs.writeFileSync(followersFile, JSON.stringify(data), "utf8");
+        } catch (error) {
+            console.error("Ошибка сохранения фолловеров:", error);
+        }
+    },
+    onStatus: (status) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("followers-status", status);
+    },
+    onEvents: notifyFollowerEvents
+});
+
+function notifyFollowerEvents(events) {
+    if (!followerTracker?.settings.notify || !Notification.isSupported()) return;
+    const follows = events.filter((e) => e.type === "follow");
+    const unfollows = events.filter((e) => e.type === "unfollow");
+    const names = (list) => {
+        const shown = list.slice(0, 3).map((e) => e.name || e.login);
+        return list.length > 3 ? `${shown.join(", ")} и ещё ${list.length - 3}` : shown.join(", ");
+    };
+    const lines = [];
+    if (follows.length) lines.push(`Подписались: ${names(follows)}`);
+    if (unfollows.length) lines.push(`Отписались: ${names(unfollows)}`);
+    const notification = new Notification({
+        title: "Twitch Overlay — фолловеры",
+        body: lines.join("\n"),
+        silent: false
+    });
+    notification.on("click", () => {
+        showSettingsWindow();
+        mainWindow?.webContents.send("open-page", "followers");
+    });
+    notification.show();
+}
+
+ipcMain.handle("followers-get-status", () => ({
+    ...followerTracker.getStatus(),
+    hasScope: Array.isArray(twitchToken?.scopes) ? twitchToken.scopes.includes(FOLLOWERS_SCOPE) : null,
+    loggedIn: Boolean(twitchToken?.accessToken)
+}));
+ipcMain.handle("followers-check", () => followerTracker.check());
+ipcMain.handle("followers-set-settings", (event, settings) => followerTracker.setSettings(settings || {}));
+ipcMain.handle("followers-clear-history", () => { followerTracker.clearHistory(); return true; });
+
 function hasRedemptionsScope() {
     return Array.isArray(twitchToken?.scopes) && twitchToken.scopes.includes(REDEMPTIONS_SCOPE);
 }
@@ -4568,6 +4638,7 @@ app.whenReady().then(
 
         restartAutoChatStatusCheck();
         syncVeadoServices();
+        followerTracker.start();
         if (obsSettings.autoConnect) obsConnect();
 
 
