@@ -128,6 +128,8 @@ const { ObsClient } = require("./obs-client");
 const { AvatarEffects, EFFECTS } = require("./avatar-effects");
 const { computeWantedRewards } = require("./reward-sync");
 const { FollowerTracker, FOLLOWERS_SCOPE } = require("./followers");
+const { YandexMusic } = require("./yandex-music");
+const { MusicRequests } = require("./music-requests");
 
 let mainWindow = null;
 let overlayWindow = null;
@@ -388,6 +390,7 @@ function startObsBrowserSourceServer() {
         obsIo.on("connection", (socket) => {
             socket.emit("overlay-settings", overlaySettings);
         });
+        attachMusicNamespace(obsIo);
 
         obsWebServer.on("error", (error) => {
             console.error("Ошибка OBS Browser Source сервера:", error);
@@ -4056,6 +4059,283 @@ ipcMain.handle("followers-check", () => followerTracker.check());
 ipcMain.handle("followers-set-settings", (event, settings) => followerTracker.setSettings(settings || {}));
 ipcMain.handle("followers-clear-history", () => { followerTracker.clearHistory(); return true; });
 
+/* ---------- заказ музыки: YouTube и Яндекс Музыка за баллы ---------- */
+
+const musicFile = path.join(app.getPath("userData"), "music.json");
+const musicAuthFile = path.join(app.getPath("userData"), "music-auth.json");
+const yandexMusic = new YandexMusic();
+
+function readJsonOrNull(file) {
+    try {
+        return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+    } catch (error) {
+        console.error("Ошибка чтения:", file, error?.message || error);
+        return null;
+    }
+}
+
+function writeJson(file, data) {
+    try {
+        fs.writeFileSync(file, JSON.stringify(data), "utf8");
+    } catch (error) {
+        console.error("Ошибка записи:", file, error?.message || error);
+    }
+}
+
+async function youtubeInfo(videoId) {
+    const q = new URLSearchParams({ url: `https://www.youtube.com/watch?v=${videoId}`, format: "json" });
+    const response = await fetch(`https://www.youtube.com/oembed?${q}`, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) return null;
+    const data = await response.json();
+    const thumb = String(data.thumbnail_url || "");
+    return {
+        title: String(data.title || ""),
+        artist: String(data.author_name || ""),
+        cover: thumb.startsWith("https://i.ytimg.com/") ? thumb : ""
+    };
+}
+
+const music = new MusicRequests({
+    yandex: yandexMusic,
+    youtubeInfo,
+    closeRedemption: (item, status) => twitchEventSub.updateRedemption(item.rewardId, item.redemptionId, status),
+    load: () => readJsonOrNull(musicFile),
+    save: (data) => writeJson(musicFile, data)
+});
+
+// Токен Яндекса храним зашифрованным, отдельно от настроек.
+// Читаем после app ready: раньше safeStorage может быть недоступен.
+function loadYandexToken() {
+    const auth = readJsonOrNull(musicAuthFile);
+    const token = decryptSecret(auth?.token);
+    if (token) yandexMusic.setToken(token, auth?.login || "");
+}
+
+twitchEventSub.on("status", () => sendMusicState());
+
+function sendMusicState() {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("music-state", music.getState());
+}
+
+/* Плеер: страница music.html. Играет ровно один экземпляр — в OBS (источник
+   «Браузер») или в скрытом окне программы, как выбрано в настройках; остальные
+   открытые страницы только показывают виджет. */
+const musicClients = new Map(); // socket.id -> { socket, host, since }
+let musicPlayerSocket = null;
+
+function chooseMusicPlayer() {
+    const want = music.settings.output;
+    const candidates = [...musicClients.values()].filter((c) => c.host === want).sort((a, b) => a.since - b.since);
+    const next = candidates[0]?.socket || null;
+    if (next !== musicPlayerSocket) {
+        musicPlayerSocket = next;
+        for (const c of musicClients.values()) c.socket.emit("role", { player: c.socket === next });
+    }
+    music.setPlayerReady(Boolean(next) && music.settings.enabled);
+    scheduleRewardSync();
+}
+
+function attachMusicNamespace(io) {
+    const ns = io.of("/music");
+    ns.on("connection", (socket) => {
+        const host = socket.handshake.query?.host === "app" ? "app" : "obs";
+        musicClients.set(socket.id, { socket, host, since: Date.now() });
+        socket.emit("role", { player: false });
+        socket.emit("widget", music.getWidgetState());
+        socket.on("player-event", (event = {}) => {
+            if (socket !== musicPlayerSocket) return;
+            music.playerEvent(String(event.type || ""), event).catch((e) => console.error("Музыка:", e));
+        });
+        socket.on("disconnect", () => {
+            musicClients.delete(socket.id);
+            chooseMusicPlayer();
+        });
+        chooseMusicPlayer();
+    });
+    music.on("command", (cmd) => musicPlayerSocket?.emit("command", cmd));
+    music.on("state", () => {
+        ns.emit("widget", music.getWidgetState());
+        sendMusicState();
+    });
+    music.on("progress", (p) => ns.emit("progress", p));
+}
+
+music.on("error-message", (message) => console.error("Музыка:", message));
+
+// Скрытое окно-плеер, если музыка играет в программе.
+let musicPlayerWindow = null;
+
+function syncMusicPlayerWindow() {
+    const want = music.settings.enabled && music.settings.output === "app" && obsWebServer;
+    if (want && !musicPlayerWindow) {
+        musicPlayerWindow = new BrowserWindow({
+            show: false,
+            width: 820,
+            height: 200,
+            skipTaskbar: true,
+            webPreferences: {
+                backgroundThrottling: false,
+                autoplayPolicy: "no-user-gesture-required",
+                contextIsolation: true,
+                nodeIntegration: false,
+                sandbox: true
+            }
+        });
+        musicPlayerWindow.loadURL(`http://127.0.0.1:${OBS_BROWSER_PORT}/music.html?host=app`);
+        musicPlayerWindow.on("closed", () => { musicPlayerWindow = null; });
+    } else if (!want && musicPlayerWindow) {
+        musicPlayerWindow.destroy();
+        musicPlayerWindow = null;
+    }
+}
+
+function musicRewardWanted() {
+    const s = music.settings;
+    return Boolean(
+        !rewardSync.shuttingDown &&
+        s.enabled && s.rewardId &&
+        twitchEventSub.state === "connected" &&
+        music.playerReady &&
+        (s.youtube || (s.yandex && yandexMusic.connected))
+    );
+}
+
+twitchEventSub.on("redemption", (redemption) => {
+    music.handleRedemption(redemption).catch((e) => console.error("Заказ музыки:", e));
+});
+
+function musicSettingsChanged() {
+    chooseMusicPlayer();
+    syncMusicPlayerWindow();
+    syncVeadoServices();
+    scheduleRewardSync();
+}
+
+/* ---------- вход в Яндекс Музыку ---------- */
+
+let yandexLoginWindow = null;
+
+function startYandexLogin() {
+    if (yandexLoginWindow) {
+        yandexLoginWindow.focus();
+        return Promise.resolve({ success: false, error: "Окно входа уже открыто" });
+    }
+    const state = crypto.randomBytes(16).toString("hex");
+    return new Promise((resolve) => {
+        let done = false;
+        const win = new BrowserWindow({
+            width: 520,
+            height: 720,
+            parent: mainWindow || undefined,
+            title: "Вход в Яндекс Музыку",
+            autoHideMenuBar: true,
+            webPreferences: { partition: "yandex-login", contextIsolation: true, nodeIntegration: false, sandbox: true }
+        });
+        yandexLoginWindow = win;
+
+        const finish = (result) => {
+            if (done) return;
+            done = true;
+            yandexLoginWindow = null;
+            if (!win.isDestroyed()) win.destroy();
+            resolve(result);
+            sendMusicState();
+        };
+
+        const check = async (address) => {
+            let token;
+            try {
+                token = YandexMusic.parseRedirect(address, state);
+            } catch (error) {
+                finish({ success: false, error: error.message });
+                return;
+            }
+            if (!token || done) return;
+            win.hide();
+            try {
+                const login = await yandexMusic.validate(token);
+                yandexMusic.setToken(token, login);
+                writeJson(musicAuthFile, { token: encryptSecret(token), login });
+                scheduleRewardSync();
+                finish({ success: true, login });
+            } catch (error) {
+                finish({ success: false, error: error.message });
+            }
+        };
+
+        // Токен приходит во фрагменте адреса music.yandex.ru/#access_token=…
+        for (const ev of ["will-redirect", "will-navigate", "did-navigate", "did-navigate-in-page", "did-redirect-navigation"]) {
+            win.webContents.on(ev, (...args) => {
+                const address = typeof args[1] === "string" ? args[1] : args[0]?.url;
+                if (address) check(address);
+            });
+        }
+        // Ссылки «в новом окне» со страницы входа открываем в обычном браузере.
+        win.webContents.setWindowOpenHandler(({ url }) => {
+            if (/^https:\/\//.test(url)) shell.openExternal(url);
+            return { action: "deny" };
+        });
+        win.on("closed", () => finish({ success: false, error: "Вход отменён" }));
+        win.loadURL(YandexMusic.authUrl(state));
+    });
+}
+
+/* ---------- IPC ---------- */
+
+ipcMain.handle("music-get-state", () => ({
+    ...music.getState(),
+    widgetUrl: `http://127.0.0.1:${OBS_BROWSER_PORT}/music.html`,
+    rewardManageable: Boolean(music.settings.rewardId && rewardSync.manageable?.has(music.settings.rewardId)),
+    rewardEnabled: Boolean(rewardSync.manageable?.get(music.settings.rewardId)?.enabled),
+    eventSubState: twitchEventSub.state,
+    twitchLoggedIn: Boolean(twitchToken?.accessToken),
+    manageScope: hasRewardsManageScope()
+}));
+ipcMain.handle("music-set-settings", (_e, next) => {
+    const state = music.setSettings(next || {});
+    musicSettingsChanged();
+    return state;
+});
+ipcMain.handle("music-add", (_e, input) => music.addOwn(String(input || "")).then((r) => ({ success: r.ok, error: r.reason })));
+ipcMain.handle("music-remove", (_e, { id, ban } = {}) => music.remove(String(id || ""), { ban }));
+ipcMain.handle("music-clear", () => music.clearQueue());
+ipcMain.handle("music-move", (_e, { id, delta } = {}) => music.move(String(id || ""), Number(delta) || 0));
+ipcMain.handle("music-play", (_e, playing) => music.setPlaying(Boolean(playing)));
+ipcMain.handle("music-skip", () => music.skip());
+ipcMain.handle("music-volume", (_e, volume) => music.setVolume(volume));
+ipcMain.handle("music-yandex-login", () => startYandexLogin());
+ipcMain.handle("music-yandex-logout", () => {
+    yandexMusic.setToken("");
+    writeJson(musicAuthFile, {});
+    scheduleRewardSync();
+    sendMusicState();
+    return true;
+});
+ipcMain.handle("music-create-reward", async (_e, { title, cost } = {}) => {
+    const cleanTitle = String(title || "").trim().slice(0, 45);
+    const cleanCost = Math.floor(Number(cost) || 0);
+    if (!cleanTitle) return { success: false, error: "Введите название награды" };
+    if (cleanCost < 1) return { success: false, error: "Цена — от 1 балла" };
+    if (!twitchToken?.accessToken) return { success: false, error: "Сначала войдите в Twitch" };
+    if (!hasRewardsManageScope()) return { success: false, error: "Войдите в Twitch заново, чтобы разрешить управление наградами" };
+    try {
+        const reward = await twitchEventSub.createReward({
+            title: cleanTitle,
+            cost: cleanCost,
+            userInput: true,
+            keepInQueue: true,
+            prompt: "Ссылка на YouTube или Яндекс Музыку, либо «исполнитель — название»"
+        });
+        if (!rewardSync.manageable) rewardSync.manageable = new Map();
+        rewardSync.manageable.set(reward.id, reward);
+        music.setSettings({ rewardId: reward.id, rewardTitle: reward.title });
+        musicSettingsChanged();
+        return { success: true, reward };
+    } catch (error) {
+        return { success: false, error: error?.message || String(error) };
+    }
+});
+
 function hasRedemptionsScope() {
     return Array.isArray(twitchToken?.scopes) && twitchToken.scopes.includes(REDEMPTIONS_SCOPE);
 }
@@ -4082,13 +4362,17 @@ const rewardSync = {
 
 function wantedRewardStates() {
     if (!rewardSync.manageable) return new Map();
-    return computeWantedRewards({
+    const wanted = computeWantedRewards({
         manageableIds: rewardSync.manageable.keys(),
         rules: veadoSettings.rules,
         ready: !rewardSync.shuttingDown && veadoSettings.enabled && twitchEventSub.state === "connected",
         obsReady: obsClient.connected && Boolean(veadoSettings.obsSource),
         veadoReady: veadotube.connected
     });
+    // Награда заказа музыки включена, только пока заказ может сыграть.
+    const musicRewardId = music.settings.rewardId;
+    if (musicRewardId && wanted.has(musicRewardId)) wanted.set(musicRewardId, musicRewardWanted());
+    return wanted;
 }
 
 function getRewardSyncStatus() {
@@ -4216,7 +4500,8 @@ function syncVeadoServices() {
         veadotube.stop();
     }
 
-    const needsRewards = veadoSettings.enabled && veadoSettings.rules.some((r) => r.type === "reward");
+    const needsRewards = (veadoSettings.enabled && veadoSettings.rules.some((r) => r.type === "reward")) ||
+        (music.settings.enabled && Boolean(music.settings.rewardId));
     if (needsRewards && twitchToken?.accessToken) {
         if (!twitchEventSub.running) twitchEventSub.start().catch((e) => console.error("EventSub:", e));
     } else if (twitchEventSub.running || twitchEventSub.state !== "off") {
@@ -4607,7 +4892,9 @@ app.whenReady().then(
         loadTwitchUserColors();
 
         applyAutoStartSetting();
+        loadYandexToken();
         startObsBrowserSourceServer();
+        syncMusicPlayerWindow();
 
         createWindow();
         createTray();

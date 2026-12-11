@@ -309,6 +309,23 @@ onOverlaySettings: (callback) => {
     onFollowersStatus: (callback) => ipcRenderer.on("followers-status", (event, status) => callback(status)),
     onOpenPage: (callback) => ipcRenderer.on("open-page", (event, page) => callback(page)),
 
+    /* =========================
+       ЗАКАЗ МУЗЫКИ
+    ========================= */
+    getMusicState: () => ipcRenderer.invoke("music-get-state"),
+    setMusicSettings: (settings) => ipcRenderer.invoke("music-set-settings", settings),
+    addMusic: (input) => ipcRenderer.invoke("music-add", input),
+    removeMusic: (id, ban) => ipcRenderer.invoke("music-remove", { id, ban }),
+    clearMusicQueue: () => ipcRenderer.invoke("music-clear"),
+    moveMusic: (id, delta) => ipcRenderer.invoke("music-move", { id, delta }),
+    playMusic: (playing) => ipcRenderer.invoke("music-play", playing),
+    skipMusic: () => ipcRenderer.invoke("music-skip"),
+    setMusicVolume: (volume) => ipcRenderer.invoke("music-volume", volume),
+    yandexLogin: () => ipcRenderer.invoke("music-yandex-login"),
+    yandexLogout: () => ipcRenderer.invoke("music-yandex-logout"),
+    createMusicReward: (title, cost) => ipcRenderer.invoke("music-create-reward", { title, cost }),
+    onMusicState: (callback) => ipcRenderer.on("music-state", (event, state) => callback(state)),
+
     onThirdPartyEmotesLoaded: (callback) => {
         ipcRenderer.on("third-party-emotes-loaded", (event, data) => callback(data));
     }

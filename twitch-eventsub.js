@@ -185,6 +185,9 @@ class TwitchEventSub extends EventEmitter {
                 rewardTitle: event.reward?.title || "",
                 cost: Number(event.reward?.cost) || 0,
                 userName: event.user_name || event.user_login || "",
+                userLogin: event.user_login || "",
+                userId: event.user_id || "",
+                status: event.status || "",
                 input: event.user_input || ""
             });
         }
@@ -279,14 +282,19 @@ class TwitchEventSub extends EventEmitter {
      * её синхронизация, когда реакция сможет сработать. Покупки сразу
      * считаются выполненными, чтобы не копились в очереди заявок.
      */
-    async createReward({ title, cost }) {
+    async createReward({ title, cost, prompt = "", userInput = false, keepInQueue = false }) {
         const auth = await this.getAuth();
         if (!auth?.userId) throw new Error("Войдите в Twitch");
         try {
+            // keepInQueue: покупка остаётся «невыполненной», пока программа её
+            // не закроет, — только такие покупки Twitch разрешает отменить с возвратом баллов.
+            const body = { title, cost, is_enabled: false, should_redemptions_skip_request_queue: !keepInQueue };
+            if (userInput) body.is_user_input_required = true;
+            if (prompt) body.prompt = String(prompt).slice(0, 200);
             const data = await this.helix(
                 "POST",
                 `/channel_points/custom_rewards?broadcaster_id=${encodeURIComponent(auth.userId)}`,
-                { title, cost, is_enabled: false, should_redemptions_skip_request_queue: true }
+                body
             );
             const r = data.data?.[0];
             if (!r) throw new Error("Twitch не вернул созданную награду");
@@ -309,6 +317,30 @@ class TwitchEventSub extends EventEmitter {
             `/channel_points/custom_rewards?broadcaster_id=${encodeURIComponent(auth.userId)}&id=${encodeURIComponent(rewardId)}`,
             { is_enabled: Boolean(enabled) }
         );
+    }
+
+    /** Изменить награду программы (цена, описание). */
+    async updateReward(rewardId, fields) {
+        const auth = await this.getAuth();
+        if (!auth?.userId) throw new Error("Войдите в Twitch");
+        const data = await this.helix(
+            "PATCH",
+            `/channel_points/custom_rewards?broadcaster_id=${encodeURIComponent(auth.userId)}&id=${encodeURIComponent(rewardId)}`,
+            fields
+        );
+        const r = data.data?.[0];
+        return r ? { id: r.id, title: r.title, cost: Number(r.cost) || 0, enabled: Boolean(r.is_enabled), manageable: true } : null;
+    }
+
+    /**
+     * Закрыть покупку: FULFILLED — выполнена, CANCELED — отменена с возвратом баллов.
+     * Работает только для невыполненных покупок наград этой программы.
+     */
+    async updateRedemption(rewardId, redemptionId, status) {
+        const auth = await this.getAuth();
+        if (!auth?.userId) throw new Error("Войдите в Twitch");
+        const q = `broadcaster_id=${encodeURIComponent(auth.userId)}&reward_id=${encodeURIComponent(rewardId)}&id=${encodeURIComponent(redemptionId)}`;
+        await this.helix("PATCH", `/channel_points/custom_rewards/redemptions?${q}`, { status });
     }
 }
 

@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twitch Overlay — музыка</title>
+<style>
+    :root {
+        --card: rgba(16, 18, 26, .86);
+        --text: #f4f4f7;
+        --muted: #b3b7c4;
+        --accent: #9147ff;
+    }
+    html, body {
+        margin: 0;
+        background: transparent;
+        overflow: hidden;
+        font-family: "Segoe UI", Inter, system-ui, sans-serif;
+        color: var(--text);
+    }
+    .card {
+        position: absolute;
+        left: 12px;
+        bottom: 12px;
+        width: calc(100vw - 24px);
+        max-width: 776px;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 16px;
+        align-items: center;
+        padding: 14px;
+        box-sizing: border-box;
+        border-radius: 16px;
+        background: var(--card);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+        transition: opacity .4s ease, transform .4s ease;
+    }
+    .card.hidden {
+        opacity: 0;
+        transform: translateY(16px);
+    }
+    .cover {
+        width: 96px;
+        height: 96px;
+        border-radius: 12px;
+        background: #22252f center / cover no-repeat;
+        overflow: hidden;
+        position: relative;
+    }
+    .cover.video {
+        width: 171px;
+    }
+    #yt, #yt iframe {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+    }
+    .info {
+        min-width: 0;
+    }
+    .label {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: .06em;
+        text-transform: uppercase;
+        color: var(--accent);
+        margin-bottom: 2px;
+    }
+    .title, .artist, .meta, .next {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .title {
+        font-size: 22px;
+        font-weight: 700;
+    }
+    .artist {
+        font-size: 16px;
+        color: var(--muted);
+    }
+    .meta {
+        margin-top: 4px;
+        font-size: 13px;
+        color: var(--muted);
+    }
+    .meta b {
+        color: var(--text);
+    }
+    .bar {
+        margin-top: 8px;
+        height: 5px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, .14);
+        overflow: hidden;
+    }
+    .bar span {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: var(--accent);
+        transition: width 1s linear;
+    }
+    .times {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 3px;
+    }
+    .next {
+        margin-top: 4px;
+        font-size: 12px;
+        color: var(--muted);
+    }
+    /* Плеер в программе — окна не видно, только звук. */
+    body.app .card {
+        position: static;
+    }
+</style>
+</head>
+<body>
+<div class="card hidden" id="card">
+    <div class="cover" id="cover"><div id="yt"></div></div>
+    <div class="info">
+        <div class="label" id="label">Сейчас играет</div>
+        <div class="title" id="title">—</div>
+        <div class="artist" id="artist"></div>
+        <div class="meta" id="meta"></div>
+        <div id="progressWrap">
+            <div class="bar"><span id="bar"></span></div>
+            <div class="times"><span id="pos">0:00</span><span id="dur"></span></div>
+        </div>
+        <div class="next" id="next"></div>
+    </div>
+</div>
+<audio id="audio" preload="auto"></audio>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+(() => {
+    const params = new URLSearchParams(location.search);
+    const host = params.get("host") === "app" ? "app" : "obs";
+    const test = params.get("test") === "1";
+    if (host === "app") document.body.classList.add("app");
+
+    const $ = (id) => document.getElementById(id);
+    const audio = $("audio");
+    let isPlayer = false;
+    let widget = { showRequester: true, showProgress: true, hideWhenIdle: true, showNext: true };
+    let state = null;
+    let active = null; // { id, kind }
+    let yt = null;
+    let ytReady = null;
+    let volume = 60;
+    let pausedWanted = false;
+    let localPos = 0;
+    let localDur = 0;
+
+    const fmt = (s) => {
+        s = Math.max(0, Math.floor(s || 0));
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    };
+
+    /* ---------- виджет ---------- */
+
+    function render() {
+        const cur = state?.current;
+        const card = $("card");
+        card.classList.toggle("hidden", !cur && widget.hideWhenIdle !== false);
+        $("label").textContent = cur ? (state.playing ? "Сейчас играет" : "Пауза") : "Музыка";
+        $("title").textContent = cur ? cur.title : "Очередь пуста";
+        $("artist").textContent = cur ? cur.artist || (cur.source === "youtube" ? "YouTube" : "") : "Закажите трек за баллы канала";
+        $("meta").innerHTML = "";
+        if (cur && widget.showRequester !== false && !cur.own && cur.user) {
+            const b = document.createElement("b");
+            b.textContent = cur.user;
+            $("meta").append("Заказ от ", b);
+        }
+        const cover = $("cover");
+        const isVideo = cur?.source === "youtube" && isPlayer;
+        cover.classList.toggle("video", isVideo);
+        cover.style.backgroundImage = !isVideo && cur?.cover ? `url("${cur.cover.replace(/"/g, "")}")` : "";
+        $("yt").style.display = isVideo ? "" : "none";
+        $("progressWrap").style.display = cur && widget.showProgress !== false ? "" : "none";
+        const next = (state?.next || []).filter(Boolean);
+        $("next").textContent = widget.showNext !== false && next.length ? `Далее: ${next[0].artist ? next[0].artist + " — " : ""}${next[0].title}${next.length > 1 ? ` и ещё ${next.length - 1}` : ""}` : "";
+        renderProgress();
+    }
+
+    function renderProgress() {
+        const cur = state?.current;
+        const dur = (isPlayer ? localDur : 0) || cur?.duration || 0;
+        const pos = isPlayer ? localPos : state?.position || 0;
+        $("bar").style.width = dur ? `${Math.min(100, (pos / dur) * 100)}%` : "0";
+        $("pos").textContent = fmt(pos);
+        $("dur").textContent = dur ? fmt(dur) : "";
+    }
+
+    /* ---------- плеер ---------- */
+
+    function loadYouTubeApi() {
+        if (ytReady) return ytReady;
+        ytReady = new Promise((resolve) => {
+            window.onYouTubeIframeAPIReady = resolve;
+            const s = document.createElement("script");
+            s.src = "https://www.youtube.com/iframe_api";
+            s.onerror = () => resolve(null);
+            document.head.append(s);
+        });
+        return ytReady;
+    }
+
+    function stopAll() {
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+        if (yt) {
+            try { yt.destroy(); } catch {}
+            yt = null;
+            $("yt").replaceWith(Object.assign(document.createElement("div"), { id: "yt" }));
+        }
+        active = null;
+        localPos = 0;
+        localDur = 0;
+    }
+
+    function report(type, data = {}) {
+        if (isPlayer && active) socket.emit("player-event", { type, id: active.id, ...data });
+    }
+
+    async function load(cmd) {
+        stopAll();
+        active = { id: cmd.id, kind: cmd.kind, started: false };
+        volume = cmd.volume ?? volume;
+        pausedWanted = Boolean(cmd.paused);
+        render();
+
+        if (cmd.kind === "audio") {
+            audio.volume = volume / 100;
+            // #t= — начать с позиции (продолжение после переподключения плеера).
+            audio.src = cmd.startAt ? `${cmd.src}#t=${Math.floor(cmd.startAt)}` : cmd.src;
+            if (!pausedWanted) audio.play().catch((e) => report("error", { message: `не удалось запустить звук: ${e.message}` }));
+            return;
+        }
+
+        const YTready = await loadYouTubeApi();
+        if (!YTready || !window.YT?.Player) return report("error", { message: "не загрузился плеер YouTube" });
+        if (active?.id !== cmd.id) return;
+        render();
+        yt = new YT.Player("yt", {
+            videoId: cmd.videoId,
+            playerVars: { autoplay: pausedWanted ? 0 : 1, controls: 0, disablekb: 1, modestbranding: 1, rel: 0, start: Math.floor(cmd.startAt || 0), playsinline: 1 },
+            events: {
+                onReady: (e) => {
+                    e.target.setVolume(volume);
+                    if (!pausedWanted) e.target.playVideo();
+                },
+                onStateChange: (e) => {
+                    if (e.data === YT.PlayerState.PLAYING) started(e.target.getDuration());
+                    if (e.data === YT.PlayerState.ENDED) { report("ended"); }
+                },
+                onError: (e) => {
+                    const reasons = { 2: "неверный id ролика", 5: "ошибка плеера", 100: "ролик удалён или закрыт", 101: "автор запретил встраивание", 150: "автор запретил встраивание", 153: "YouTube отклонил встраивание" };
+                    report("error", { message: reasons[e.data] || `ошибка YouTube ${e.data}` });
+                }
+            }
+        });
+    }
+
+    function started(duration) {
+        localDur = duration || localDur;
+        if (active && !active.started) {
+            active.started = true;
+            report("started", { duration: localDur });
+        }
+    }
+
+    audio.addEventListener("playing", () => started(audio.duration));
+    audio.addEventListener("ended", () => report("ended"));
+    audio.addEventListener("error", () => {
+        if (active?.kind === "audio" && audio.getAttribute("src")) report("error", { message: "MP3 не загрузился (ссылка устарела или нет доступа)" });
+    });
+
+    // Позиция: плеер сообщает её раз в секунду — для виджетов и продолжения после сбоя.
+    setInterval(() => {
+        if (!isPlayer || !active) return;
+        if (active.kind === "audio") {
+            localPos = audio.currentTime || 0;
+            localDur = audio.duration || localDur;
+        } else if (yt?.getCurrentTime) {
+            localPos = yt.getCurrentTime() || 0;
+            localDur = yt.getDuration?.() || localDur;
+        }
+        renderProgress();
+        if (active.started) report("progress", { position: localPos, duration: localDur });
+    }, 1000);
+
+    function command(cmd) {
+        if (!isPlayer) return;
+        if (cmd.type === "load") return load(cmd);
+        if (cmd.type === "stop") { if (!cmd.id || cmd.id === active?.id) stopAll(); render(); return; }
+        if (cmd.type === "pause") {
+            pausedWanted = true;
+            audio.pause();
+            yt?.pauseVideo?.();
+        }
+        if (cmd.type === "resume") {
+            pausedWanted = false;
+            if (active?.kind === "audio") audio.play().catch(() => {});
+            yt?.playVideo?.();
+        }
+        if (cmd.type === "volume") {
+            volume = cmd.volume;
+            audio.volume = volume / 100;
+            yt?.setVolume?.(volume);
+        }
+    }
+
+    /* ---------- связь с программой ---------- */
+
+    const socket = io("/music", { query: { host } });
+    socket.on("connect", () => socket.emit("hello", { host }));
+    socket.on("role", (role) => {
+        const was = isPlayer;
+        isPlayer = Boolean(role?.player);
+        if (was && !isPlayer) stopAll();
+        render();
+    });
+    socket.on("widget", (next) => {
+        state = next;
+        widget = next.widget || widget;
+        render();
+    });
+    socket.on("progress", (p) => {
+        if (state?.current && p.id === state.current.id && !isPlayer) {
+            state.position = p.position;
+            if (p.duration) state.current.duration = p.duration;
+            renderProgress();
+        }
+    });
+    socket.on("command", command);
+    socket.on("disconnect", () => { if (isPlayer) { stopAll(); isPlayer = false; } });
+
+    if (test) {
+        state = {
+            current: { id: "t", source: "yandex", title: "Группа крови", artist: "Кино", user: "Зритель_123", duration: 285 },
+            next: [{ title: "Never Gonna Give You Up", artist: "Rick Astley" }, { title: "Ещё трек" }],
+            playing: true,
+            position: 97
+        };
+        render();
+    }
+})();
+</script>
+</body>
+</html>

@@ -785,6 +785,179 @@ body.theme-light .nav-item { color:#4d5360; }
     text-align: center;
 }
 
+/* =========================
+   MUSIC
+========================= */
+
+.music-now {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 14px;
+    align-items: center;
+    padding: 14px 16px;
+    border-top: 1px solid rgba(255,255,255,.035);
+}
+
+.music-cover,
+.music-item-cover {
+    border-radius: 10px;
+    background: var(--input) center / cover no-repeat;
+}
+
+.music-cover {
+    width: 72px;
+    height: 72px;
+}
+
+.music-now-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.music-bar {
+    margin-top: 8px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border);
+    overflow: hidden;
+}
+
+.music-bar span {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--purple);
+    transition: width 1s linear;
+}
+
+.music-times {
+    display: flex;
+    justify-content: space-between;
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 3px;
+}
+
+.music-primary {
+    background: var(--purple);
+    border-color: var(--purple);
+    color: #fff;
+}
+
+.music-hint-row {
+    min-height: 0;
+    padding-top: 8px;
+    padding-bottom: 10px;
+}
+
+.music-item {
+    display: grid;
+    grid-template-columns: 22px 40px minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 16px;
+    border-top: 1px solid rgba(255,255,255,.035);
+}
+
+.music-item-num {
+    color: var(--muted);
+    font-size: 12px;
+    text-align: right;
+}
+
+.music-item-cover {
+    width: 40px;
+    height: 40px;
+}
+
+.music-item-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.music-item-actions .small-button {
+    padding: 5px 8px;
+    font-size: 12px;
+}
+
+.music-danger {
+    color: #ff6b5b;
+}
+
+.music-url {
+    display: block;
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--text);
+    user-select: all;
+    overflow-wrap: anywhere;
+}
+
+.music-bans {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+    padding: 12px 16px;
+    border-top: 1px solid rgba(255,255,255,.035);
+}
+
+.music-bans textarea {
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 6px;
+    resize: vertical;
+    font-family: inherit;
+}
+
+.music-log-row {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+    padding: 6px 16px;
+    border-top: 1px solid rgba(255,255,255,.035);
+    font-size: 13px;
+}
+
+.music-log-row .ok { color: #2ecc71; }
+.music-log-row .bad { color: #ff6b5b; }
+
+.music-log-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+}
+
+.music-log-text span {
+    color: var(--muted);
+}
+
+@container (max-width: 640px) {
+    .music-item {
+        grid-template-columns: 22px 40px minmax(0, 1fr);
+    }
+    .music-item-actions {
+        grid-column: 2 / -1;
+        justify-content: flex-start;
+    }
+}
+
+#musicQueue {
+    container-type: inline-size;
+}
+
+#page-music [hidden] {
+    display: none !important;
+}
+
 .veado-rule .veado-remove {
     width: 34px;
     padding: 7px 0;
@@ -1130,6 +1303,16 @@ copyObsBrowserSourceUrl?.addEventListener("click", async () => {
             </svg>
         </span>
         <span>Фолловеры</span>
+    </button>
+    <button class="nav-item" data-page="music">
+        <span class="nav-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M9 18V5l12-2v13"/>
+                <circle cx="6" cy="18" r="3"/>
+                <circle cx="18" cy="16" r="3"/>
+            </svg>
+        </span>
+        <span>Музыка</span>
     </button>
     <button class="nav-item" data-page="about">
         <span class="nav-icon">
@@ -1883,6 +2066,195 @@ copyObsBrowserSourceUrl?.addEventListener("click", async () => {
         <button class="small-button" id="followersClear">Очистить</button>
     </div>
     <div id="followersEvents"></div>
+</div>
+
+</section>
+
+<section class="page" id="page-music">
+
+<h1 class="page-title">Заказ музыки</h1>
+
+<div class="section">
+    <div class="section-title">Сейчас играет</div>
+    <div class="music-now">
+        <div class="music-cover" id="musicCover"></div>
+        <div class="music-now-info">
+            <div class="music-now-title" id="musicTitle">Ничего не играет</div>
+            <div class="setting-description" id="musicArtist">Заказы появятся в очереди ниже</div>
+            <div class="music-bar"><span id="musicBar"></span></div>
+            <div class="music-times"><span id="musicPos"></span><span id="musicDur"></span></div>
+        </div>
+    </div>
+    <div class="setting-row">
+        <div class="veado-actions" style="justify-content:flex-start">
+            <button class="small-button music-primary" id="musicPlay">▶ Играть</button>
+            <button class="small-button" id="musicSkip">⏭ Пропустить</button>
+            <span class="setting-description">Громкость</span>
+            <input class="range" id="musicVolume" type="range" min="0" max="100" step="1" value="60" style="width:150px;">
+            <span class="setting-description" id="musicVolumeValue">60%</span>
+        </div>
+        <div class="status" id="musicPlayerStatus"><span class="status-dot"></span>—</div>
+    </div>
+    <div class="setting-row music-hint-row" id="musicPlayerHintRow">
+        <div class="setting-description" id="musicPlayerHint"></div>
+    </div>
+</div>
+
+<div class="section">
+    <div class="section-title">Очередь</div>
+    <div class="followers-toolbar">
+        <input class="input" id="musicAddInput" placeholder="Свой трек: ссылка YouTube / Яндекс Музыки или название">
+        <button class="small-button" id="musicAddButton">Добавить</button>
+        <button class="small-button" id="musicClear">Очистить</button>
+    </div>
+    <div id="musicQueue"></div>
+</div>
+
+<div class="section">
+    <div class="section-title">Заказы за баллы канала</div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label">Принимать заказы</div>
+            <div class="setting-description" id="musicRewardHint">Зритель покупает награду и пишет ссылку или название трека</div>
+        </div>
+        <div class="veado-actions">
+            <div class="status" id="musicRewardStatus"><span class="status-dot"></span>—</div>
+            <div class="switch" id="musicEnabled" data-managed="true"></div>
+        </div>
+    </div>
+    <div class="setting-row" id="musicRewardCreateRow">
+        <div>
+            <div class="setting-label">Награда</div>
+            <div class="setting-description">Программа создаст награду с полем для ссылки. Если заказ не подошёл или его убрали из очереди, баллы вернутся зрителю</div>
+        </div>
+        <div class="veado-actions">
+            <input class="input" id="musicRewardTitle" value="Заказать музыку" maxlength="45" style="width:170px;">
+            <input class="input" id="musicRewardCost" type="number" min="1" value="500" style="width:90px;" title="Цена в баллах">
+            <button class="small-button" id="musicRewardCreate">Создать награду</button>
+        </div>
+    </div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label">Откуда принимать</div>
+            <div class="setting-description">По названию трек ищется в Яндекс Музыке. YouTube — только по ссылке</div>
+        </div>
+        <div class="veado-actions">
+            <span class="setting-description">YouTube</span>
+            <div class="switch on" id="musicYoutube" data-managed="true"></div>
+            <span class="setting-description">Яндекс</span>
+            <div class="switch on" id="musicYandexOrders" data-managed="true"></div>
+        </div>
+    </div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label">Ограничения</div>
+            <div class="setting-description">Максимальная длина трека, заказов от одного зрителя и размер очереди</div>
+        </div>
+        <div class="veado-actions">
+            <select class="select" id="musicMaxDuration" title="Максимальная длина">
+                <option value="180">до 3 мин</option>
+                <option value="240">до 4 мин</option>
+                <option value="300">до 5 мин</option>
+                <option value="360">до 6 мин</option>
+                <option value="480">до 8 мин</option>
+                <option value="600">до 10 мин</option>
+                <option value="0">без ограничения</option>
+            </select>
+            <select class="select" id="musicPerUser" title="Заказов от одного зрителя">
+                <option value="1">1 от зрителя</option>
+                <option value="2">2 от зрителя</option>
+                <option value="3">3 от зрителя</option>
+                <option value="5">5 от зрителя</option>
+                <option value="0">без лимита</option>
+            </select>
+            <select class="select" id="musicQueueLimit" title="Размер очереди">
+                <option value="10">очередь 10</option>
+                <option value="20">очередь 20</option>
+                <option value="30">очередь 30</option>
+                <option value="50">очередь 50</option>
+                <option value="100">очередь 100</option>
+            </select>
+        </div>
+    </div>
+</div>
+
+<div class="section">
+    <div class="section-title">Яндекс Музыка</div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label" id="musicYandexLabel">Не подключена</div>
+            <div class="setting-description">Нужна для поиска по названию и треков по ссылке Яндекса. Полные треки — с подпиской Плюс. Сервис неофициальный и может перестать работать</div>
+        </div>
+        <div class="veado-actions">
+            <button class="small-button" id="musicYandexLogin">Войти</button>
+            <button class="small-button" id="musicYandexLogout" hidden>Выйти</button>
+        </div>
+    </div>
+</div>
+
+<div class="section">
+    <div class="section-title">Где играет музыка</div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label">Плеер</div>
+            <div class="setting-description">В OBS — звук сразу идёт в стрим отдельным источником (включите «Прослушивание», чтобы слышать). В программе — звук идёт в колонки, OBS берёт его захватом звука рабочего стола</div>
+        </div>
+        <select class="select" id="musicOutput">
+            <option value="obs">В OBS (источник «Браузер»)</option>
+            <option value="app">В программе</option>
+        </select>
+    </div>
+    <div class="setting-row">
+        <div style="min-width:0">
+            <div class="setting-label">Виджет для OBS</div>
+            <div class="setting-description">Источник «Браузер», 800 × 150. Он же играет музыку, если выбран плеер «В OBS». Отключите в источнике «Выключать, когда не виден»</div>
+            <code class="music-url" id="musicWidgetUrl"></code>
+        </div>
+        <div class="veado-actions">
+            <button class="small-button" id="musicCopyUrl">Копировать</button>
+            <button class="small-button" id="musicCopyTestUrl" title="Адрес с примером, чтобы настроить вид">Тестовый адрес</button>
+        </div>
+    </div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label">Что показывать в виджете</div>
+        </div>
+        <div class="veado-actions">
+            <span class="setting-description">Кто заказал</span>
+            <div class="switch on" id="musicWShowRequester" data-managed="true"></div>
+            <span class="setting-description">Прогресс</span>
+            <div class="switch on" id="musicWShowProgress" data-managed="true"></div>
+            <span class="setting-description">Следующий</span>
+            <div class="switch on" id="musicWShowNext" data-managed="true"></div>
+            <span class="setting-description">Прятать в тишине</span>
+            <div class="switch on" id="musicWHideIdle" data-managed="true"></div>
+        </div>
+    </div>
+</div>
+
+<div class="section">
+    <div class="section-title">Чёрный список</div>
+    <div class="music-bans">
+        <label>
+            <div class="setting-label">Зрители</div>
+            <div class="setting-description">Ник Twitch, по одному в строке</div>
+            <textarea class="input" id="musicBanUsers" rows="5" spellcheck="false"></textarea>
+        </label>
+        <label>
+            <div class="setting-label">Треки и исполнители</div>
+            <div class="setting-description">Ссылка или часть названия/исполнителя, по одному в строке</div>
+            <textarea class="input" id="musicBanTracks" rows="5" spellcheck="false"></textarea>
+        </label>
+    </div>
+    <div class="setting-row">
+        <div class="setting-description">Заказы из чёрного списка отклоняются с возвратом баллов</div>
+        <button class="small-button" id="musicBansSave">Сохранить список</button>
+    </div>
+</div>
+
+<div class="section">
+    <div class="section-title">Журнал заказов</div>
+    <div id="musicLog"></div>
 </div>
 
 </section>
@@ -4296,6 +4668,319 @@ if(window.electronAPI?.onOverlaySettings)window.electronAPI.onOverlaySettings(ap
 
     // «Проверено N мин назад» — обновляем раз в минуту.
     setInterval(() => status && render(), 60000);
+    refresh();
+})();
+</script>
+<script>
+/* =========================
+   ЗАКАЗ МУЗЫКИ
+========================= */
+(() => {
+    const api = window.electronAPI;
+    if (!api?.getMusicState) return;
+
+    const el = (id) => document.getElementById(id);
+    const navEl = document.querySelector('.nav-item[data-page="music"]');
+    let state = null;
+    let localPos = 0;
+    let localAt = 0;
+
+    const fmt = (s) => {
+        s = Math.max(0, Math.floor(s || 0));
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    };
+    const timeFmt = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
+
+    function setDot(target, color, text) {
+        target.textContent = "";
+        const dot = document.createElement("span");
+        dot.className = "status-dot";
+        dot.style.background = color;
+        target.append(dot, document.createTextNode(text));
+    }
+
+    function setCover(node, url) {
+        node.style.backgroundImage = url ? `url("${String(url).replace(/["\\]/g, "")}")` : "";
+    }
+
+    function button(text, title, onClick, cls = "") {
+        const b = document.createElement("button");
+        b.className = `small-button ${cls}`.trim();
+        b.textContent = text;
+        if (title) b.title = title;
+        b.addEventListener("click", onClick);
+        return b;
+    }
+
+    function trackName(i) {
+        return `${i.artist ? i.artist + " — " : ""}${i.title}`;
+    }
+
+    // Почему награда сейчас выключена.
+    function rewardReason(s) {
+        const st = s.settings;
+        if (!st.rewardId) return { color: "#7f8590", text: "Награда не создана" };
+        if (!st.enabled) return { color: "#7f8590", text: "Заказы выключены" };
+        if (!s.twitchLoggedIn) return { color: "#f39c12", text: "Войдите в Twitch" };
+        if (!s.manageScope) return { color: "#f39c12", text: "Нужен повторный вход в Twitch" };
+        if (s.eventSubState !== "connected") return { color: "#f39c12", text: "Подключение к Twitch…" };
+        if (!s.playerReady) return { color: "#f39c12", text: "Нет плеера — награда скрыта" };
+        if (!st.youtube && !(st.yandex && s.yandex.connected)) return { color: "#f39c12", text: "Нет доступных источников" };
+        return s.rewardEnabled ? { color: "#2ecc71", text: "Награда включена" } : { color: "#f39c12", text: "Включаю награду…" };
+    }
+
+    function render(next) {
+        if (next) {
+            state = { ...state, ...next };
+            localPos = state.current?.position || 0;
+            localAt = Date.now();
+        }
+        if (!state) return;
+        const st = state.settings;
+        const cur = state.current;
+
+        // Сейчас играет
+        setCover(el("musicCover"), cur?.cover);
+        el("musicTitle").textContent = cur ? cur.title : "Ничего не играет";
+        el("musicArtist").textContent = cur
+            ? [cur.artist || (cur.source === "youtube" ? "YouTube" : ""), cur.own ? "свой трек" : cur.user ? `заказ от ${cur.user}` : ""].filter(Boolean).join(" · ")
+            : state.queue.length ? "Нажмите «Играть»" : "Заказы появятся в очереди ниже";
+        el("musicPlay").textContent = state.playing ? "⏸ Пауза" : "▶ Играть";
+        el("musicSkip").disabled = !cur;
+        if (document.activeElement !== el("musicVolume")) el("musicVolume").value = st.volume;
+        el("musicVolumeValue").textContent = `${st.volume}%`;
+        renderProgress();
+
+        // Плеер
+        if (!st.enabled) setDot(el("musicPlayerStatus"), "#7f8590", "Заказы выключены");
+        else if (state.playerReady) setDot(el("musicPlayerStatus"), "#2ecc71", st.output === "app" ? "Плеер в программе" : "Плеер OBS подключён");
+        else setDot(el("musicPlayerStatus"), "#f39c12", st.output === "app" ? "Плеер запускается…" : "Плеер OBS не подключён");
+        el("musicPlayerHint").textContent = state.error
+            ? `Последняя ошибка: ${state.error}`
+            : st.enabled && !state.playerReady && st.output === "obs"
+                ? `Добавьте в OBS источник «Браузер» с адресом ${state.widgetUrl}`
+                : "";
+        el("musicPlayerHintRow").hidden = !el("musicPlayerHint").textContent;
+
+        // Очередь
+        const q = el("musicQueue");
+        q.textContent = "";
+        if (!state.queue.length) {
+            const empty = document.createElement("div");
+            empty.className = "followers-empty";
+            empty.textContent = "Очередь пуста";
+            q.append(empty);
+        }
+        state.queue.forEach((item, index) => {
+            const row = document.createElement("div");
+            row.className = "music-item";
+            const num = document.createElement("div");
+            num.className = "music-item-num";
+            num.textContent = index + 1;
+            const cover = document.createElement("div");
+            cover.className = "music-item-cover";
+            setCover(cover, item.cover);
+            const info = document.createElement("div");
+            info.style.minWidth = "0";
+            const name = document.createElement("div");
+            name.className = "followers-name";
+            name.textContent = trackName(item);
+            const meta = document.createElement("div");
+            meta.className = "followers-detail";
+            meta.textContent = [
+                item.source === "youtube" ? "YouTube" : "Яндекс Музыка",
+                item.duration ? fmt(item.duration) : "",
+                item.own ? "свой трек" : `от ${item.user || "зрителя"}`
+            ].filter(Boolean).join(" · ");
+            info.append(name, meta);
+
+            const actions = document.createElement("div");
+            actions.className = "music-item-actions";
+            actions.append(
+                button("↑", "Выше", () => api.moveMusic(item.id, -1)),
+                button("↓", "Ниже", () => api.moveMusic(item.id, 1)),
+                button("Убрать", item.own ? "Убрать из очереди" : "Убрать и вернуть баллы", () => api.removeMusic(item.id))
+            );
+            actions.append(button("Бан трека", "Убрать, вернуть баллы и больше не принимать этот трек", () => {
+                if (confirm(`Запретить «${trackName(item)}»?`)) api.removeMusic(item.id, "track");
+            }, "music-danger"));
+            if (!item.own && item.userLogin) {
+                actions.append(button("Бан зрителя", "Убрать все заказы зрителя с возвратом баллов и запретить ему заказывать", () => {
+                    if (confirm(`Запретить ${item.user} заказывать музыку? Все его заказы уберутся из очереди`)) api.removeMusic(item.id, "user");
+                }, "music-danger"));
+            }
+            row.append(num, cover, info, actions);
+            q.append(row);
+        });
+        el("musicClear").disabled = !state.queue.length;
+
+        // Заказы и награда
+        el("musicEnabled").classList.toggle("on", st.enabled);
+        el("musicYoutube").classList.toggle("on", st.youtube);
+        el("musicYandexOrders").classList.toggle("on", st.yandex);
+        const reason = rewardReason(state);
+        setDot(el("musicRewardStatus"), reason.color, reason.text);
+        el("musicRewardCreateRow").hidden = Boolean(st.rewardId && state.rewardManageable);
+        el("musicRewardHint").textContent = st.rewardId
+            ? `Награда «${st.rewardTitle || "заказ музыки"}». Она включается сама, только когда заказ может сыграть: есть связь с Twitch и подключён плеер`
+            : "Сначала создайте награду ниже";
+        for (const [id, value] of [["musicMaxDuration", st.maxDurationSec], ["musicPerUser", st.perUserLimit], ["musicQueueLimit", st.queueLimit], ["musicOutput", st.output]]) {
+            const select = el(id);
+            if (document.activeElement === select) continue;
+            if (![...select.options].some((o) => o.value === String(value))) select.append(new Option(String(value), String(value)));
+            select.value = String(value);
+        }
+
+        // Яндекс
+        el("musicYandexLabel").textContent = state.yandex.connected ? `Подключена: ${state.yandex.login}` : "Не подключена";
+        el("musicYandexLogin").hidden = state.yandex.connected;
+        el("musicYandexLogout").hidden = !state.yandex.connected;
+
+        // Виджет
+        el("musicWidgetUrl").textContent = state.widgetUrl || "";
+        el("musicWShowRequester").classList.toggle("on", st.widget.showRequester !== false);
+        el("musicWShowProgress").classList.toggle("on", st.widget.showProgress !== false);
+        el("musicWShowNext").classList.toggle("on", st.widget.showNext !== false);
+        el("musicWHideIdle").classList.toggle("on", st.widget.hideWhenIdle !== false);
+
+        // Чёрный список — не трогаем, пока его редактируют.
+        if (document.activeElement !== el("musicBanUsers")) el("musicBanUsers").value = state.bans.users.join("\n");
+        if (document.activeElement !== el("musicBanTracks")) el("musicBanTracks").value = state.bans.tracks.join("\n");
+
+        // Журнал
+        const log = el("musicLog");
+        log.textContent = "";
+        if (!state.log.length) {
+            const empty = document.createElement("div");
+            empty.className = "followers-empty";
+            empty.textContent = "Заказов пока не было";
+            log.append(empty);
+        }
+        state.log.slice(0, 40).forEach((entry) => {
+            const row = document.createElement("div");
+            row.className = "music-log-row";
+            const mark = document.createElement("span");
+            mark.className = entry.accepted ? "ok" : "bad";
+            mark.textContent = entry.accepted ? "✓" : "✕";
+            const text = document.createElement("div");
+            text.className = "music-log-text";
+            const who = document.createElement("span");
+            who.textContent = entry.own ? "вы: " : `${entry.user || "зритель"}: `;
+            text.append(who, document.createTextNode(entry.accepted ? entry.text : `${entry.input} — ${entry.text}`));
+            text.title = `${entry.input}\n${entry.text}`;
+            const time = document.createElement("span");
+            time.className = "followers-time";
+            time.textContent = timeFmt.format(entry.at);
+            row.append(mark, text, time);
+            log.append(row);
+        });
+    }
+
+    function renderProgress() {
+        const cur = state?.current;
+        const dur = cur?.duration || 0;
+        const pos = cur ? Math.min(dur || Infinity, localPos + (state.playing && cur.status === "playing" ? (Date.now() - localAt) / 1000 : 0)) : 0;
+        el("musicBar").style.width = cur && dur ? `${Math.min(100, (pos / dur) * 100)}%` : "0";
+        el("musicPos").textContent = cur ? fmt(pos) : "";
+        el("musicDur").textContent = cur && dur ? fmt(dur) : "";
+    }
+
+    async function refresh() {
+        render(await api.getMusicState().catch(() => null));
+    }
+
+    const set = async (patch) => render(await api.setMusicSettings(patch).then(() => api.getMusicState()));
+    const toggle = (id, key) => el(id).addEventListener("click", () => set({ [key]: !el(id).classList.contains("on") }));
+    const toggleWidget = (id, key) => el(id).addEventListener("click", () => set({ widget: { [key]: !el(id).classList.contains("on") } }));
+
+    toggle("musicEnabled", "enabled");
+    toggle("musicYoutube", "youtube");
+    toggle("musicYandexOrders", "yandex");
+    toggleWidget("musicWShowRequester", "showRequester");
+    toggleWidget("musicWShowProgress", "showProgress");
+    toggleWidget("musicWShowNext", "showNext");
+    toggleWidget("musicWHideIdle", "hideWhenIdle");
+    el("musicMaxDuration").addEventListener("change", (e) => set({ maxDurationSec: Number(e.target.value) }));
+    el("musicPerUser").addEventListener("change", (e) => set({ perUserLimit: Number(e.target.value) }));
+    el("musicQueueLimit").addEventListener("change", (e) => set({ queueLimit: Number(e.target.value) }));
+    el("musicOutput").addEventListener("change", (e) => set({ output: e.target.value }));
+
+    el("musicPlay").addEventListener("click", () => api.playMusic(!state?.playing));
+    el("musicSkip").addEventListener("click", () => api.skipMusic());
+    let volumeTimer = null;
+    el("musicVolume").addEventListener("input", (e) => {
+        el("musicVolumeValue").textContent = `${e.target.value}%`;
+        clearTimeout(volumeTimer);
+        volumeTimer = setTimeout(() => api.setMusicVolume(Number(e.target.value)), 120);
+    });
+
+    async function addOwn() {
+        const input = el("musicAddInput").value.trim();
+        if (!input) return;
+        el("musicAddButton").disabled = true;
+        const result = await api.addMusic(input).catch((e) => ({ success: false, error: e?.message }));
+        el("musicAddButton").disabled = false;
+        if (result?.success) el("musicAddInput").value = "";
+        else window.showToast?.(result?.error || "Не удалось добавить трек");
+    }
+    el("musicAddButton").addEventListener("click", addOwn);
+    el("musicAddInput").addEventListener("keydown", (e) => { if (e.key === "Enter") addOwn(); });
+    el("musicClear").addEventListener("click", () => {
+        if (confirm("Очистить очередь? Зрителям вернутся баллы за их заказы.")) api.clearMusicQueue();
+    });
+
+    el("musicRewardCreate").addEventListener("click", async () => {
+        const b = el("musicRewardCreate");
+        b.disabled = true;
+        b.textContent = "Создаю…";
+        const result = await api.createMusicReward(el("musicRewardTitle").value, Number(el("musicRewardCost").value))
+            .catch((e) => ({ success: false, error: e?.message }));
+        b.disabled = false;
+        b.textContent = "Создать награду";
+        if (result?.success) {
+            window.showToast?.(`Награда «${result.reward.title}» создана`);
+            if (!state?.settings.enabled) await set({ enabled: true });
+            refresh();
+        } else {
+            window.showToast?.(result?.error || "Не удалось создать награду");
+        }
+    });
+
+    el("musicYandexLogin").addEventListener("click", async () => {
+        const result = await api.yandexLogin().catch((e) => ({ success: false, error: e?.message }));
+        if (result?.success) window.showToast?.(`Яндекс Музыка подключена: ${result.login}`);
+        else if (result?.error && result.error !== "Вход отменён") window.showToast?.(result.error);
+        refresh();
+    });
+    el("musicYandexLogout").addEventListener("click", async () => {
+        await api.yandexLogout();
+        refresh();
+    });
+
+    function copy(text) {
+        navigator.clipboard?.writeText(text).then(
+            () => window.showToast?.("Адрес скопирован"),
+            () => window.showToast?.(text)
+        );
+    }
+    el("musicCopyUrl").addEventListener("click", () => copy(state?.widgetUrl || ""));
+    el("musicCopyTestUrl").addEventListener("click", () => copy(`${state?.widgetUrl || ""}?test=1`));
+
+    el("musicBansSave").addEventListener("click", async () => {
+        await set({ bans: { users: el("musicBanUsers").value.split("\n"), tracks: el("musicBanTracks").value.split("\n") } });
+        window.showToast?.("Чёрный список сохранён");
+    });
+
+    api.onMusicState(() => refresh());
+    navEl?.addEventListener("click", refresh);
+    // Прогресс текущего трека и статус награды.
+    setInterval(() => {
+        if (!state) return;
+        renderProgress();
+    }, 1000);
+    setInterval(() => {
+        if (document.getElementById("page-music")?.classList.contains("active")) refresh();
+    }, 5000);
     refresh();
 })();
 </script>
