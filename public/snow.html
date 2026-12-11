@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Twitch Overlay — снег</title>
+<style>
+    html, body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+    }
+    canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+    }
+</style>
+</head>
+<body>
+<canvas id="snow"></canvas>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+/* =========================
+   СНЕГ ДЛЯ OBS
+   Источник «Браузер» на весь экран (например, 1920 × 1080), фон прозрачный.
+   Настройки приходят из программы (вкладка OBS → «Снег») событием
+   "snow-settings"; меняются на лету, без перезагрузки источника.
+========================= */
+(() => {
+    const canvas = document.getElementById("snow");
+    const g = canvas.getContext("2d");
+
+    let settings = { enabled: true, amount: 40, size: 50, speed: 40, wind: 10, opacity: 85, style: "soft" };
+    let flakes = [];
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
+    let fade = 1; // плавное появление/исчезание при включении/выключении
+
+    /* ---------- спрайты: снежинка рисуется один раз, потом копируется ---------- */
+
+    const SPRITE = 64;
+    function makeSprite(style) {
+        const c = document.createElement("canvas");
+        c.width = c.height = SPRITE;
+        const s = c.getContext("2d");
+        const r = SPRITE / 2;
+        if (style === "crystal") {
+            s.translate(r, r);
+            s.strokeStyle = "#fff";
+            s.lineCap = "round";
+            s.lineWidth = 3.2;
+            s.shadowColor = "rgba(255,255,255,.8)";
+            s.shadowBlur = 4;
+            for (let i = 0; i < 6; i++) {
+                s.rotate(Math.PI / 3);
+                s.beginPath();
+                s.moveTo(0, 0);
+                s.lineTo(0, -r * 0.82);
+                s.moveTo(0, -r * 0.45);
+                s.lineTo(-r * 0.2, -r * 0.62);
+                s.moveTo(0, -r * 0.45);
+                s.lineTo(r * 0.2, -r * 0.62);
+                s.stroke();
+            }
+        } else {
+            const grad = s.createRadialGradient(r, r, 0, r, r, r);
+            grad.addColorStop(0, "rgba(255,255,255,1)");
+            grad.addColorStop(0.45, "rgba(255,255,255,.85)");
+            grad.addColorStop(1, "rgba(255,255,255,0)");
+            s.fillStyle = grad;
+            s.fillRect(0, 0, SPRITE, SPRITE);
+        }
+        return c;
+    }
+    const sprites = { soft: makeSprite("soft"), crystal: makeSprite("crystal") };
+
+    /* ---------- снежинки ---------- */
+
+    // Количество на экран 1920 × 1080; на других размерах — пропорционально площади.
+    function targetCount() {
+        if (!settings.enabled) return 0;
+        const perFullHd = 6 * settings.amount; // 6…600
+        return Math.round(perFullHd * (width * height) / (1920 * 1080));
+    }
+
+    function newFlake(anywhere) {
+        const depth = Math.random(); // 0 — далеко (мелкая, медленная), 1 — близко
+        const base = 2 + (settings.size / 100) * 10; // 2…12 px
+        return {
+            x: Math.random() * width,
+            y: anywhere ? Math.random() * height : -20 - Math.random() * 60,
+            r: base * (0.35 + depth * 0.9),
+            fall: 0.35 + depth * 0.9 + Math.random() * 0.3,
+            swayAmp: 0.4 + Math.random() * 1.2,
+            swayFreq: 0.4 + Math.random() * 0.9,
+            phase: Math.random() * Math.PI * 2,
+            spin: (Math.random() - 0.5) * 1.2,
+            angle: Math.random() * Math.PI * 2,
+            alpha: 0.45 + depth * 0.55
+        };
+    }
+
+    function syncCount(anywhere) {
+        const need = targetCount();
+        while (flakes.length < need) flakes.push(newFlake(anywhere));
+        // Лишние не удаляем сразу: они долетят и не появятся снова.
+        if (flakes.length > need) flakes.extra = flakes.length - need;
+        else flakes.extra = 0;
+    }
+
+    function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        syncCount(true);
+    }
+
+    /* ---------- кадр ---------- */
+
+    let last = performance.now();
+    let time = 0;
+    function frame(now) {
+        const dt = Math.min(0.05, (now - last) / 1000); // секунды; после паузы не «прыгаем»
+        last = now;
+        time += dt;
+
+        fade += ((settings.enabled ? 1 : 0) - fade) * Math.min(1, dt * 2.5);
+        g.clearRect(0, 0, width, height);
+
+        const speed = 20 + settings.speed * 1.6; // px/с для снежинки с fall = 1
+        const wind = settings.wind * 0.9; // px/с
+        const sprite = sprites[settings.style] || sprites.soft;
+        const opacity = (settings.opacity / 100) * fade;
+
+        for (let i = flakes.length - 1; i >= 0; i--) {
+            const f = flakes[i];
+            f.y += f.fall * speed * dt;
+            f.x += (wind * f.fall + Math.sin(time * f.swayFreq + f.phase) * f.swayAmp * 18) * dt;
+            f.angle += f.spin * dt;
+
+            if (f.y - f.r > height || f.x < -40 || f.x > width + 40) {
+                if (flakes.extra > 0) {
+                    flakes.splice(i, 1);
+                    flakes.extra--;
+                    continue;
+                }
+                Object.assign(f, newFlake(false));
+                // С ветром снег должен заходить и сбоку.
+                if (wind > 5 && Math.random() < 0.3) { f.x = -20; f.y = Math.random() * height; }
+                if (wind < -5 && Math.random() < 0.3) { f.x = width + 20; f.y = Math.random() * height; }
+            }
+
+            if (opacity <= 0.01) continue;
+            const d = f.r * 2;
+            g.globalAlpha = f.alpha * opacity;
+            if (settings.style === "crystal") {
+                g.save();
+                g.translate(f.x, f.y);
+                g.rotate(f.angle);
+                g.drawImage(sprite, -f.r, -f.r, d, d);
+                g.restore();
+            } else {
+                g.drawImage(sprite, f.x - f.r, f.y - f.r, d, d);
+            }
+        }
+        g.globalAlpha = 1;
+        requestAnimationFrame(frame);
+    }
+
+    /* ---------- настройки ---------- */
+
+    function apply(next) {
+        if (!next) return;
+        const sizeChanged = next.size !== undefined && next.size !== settings.size;
+        settings = { ...settings, ...next };
+        if (sizeChanged) flakes = flakes.map(() => newFlake(true));
+        syncCount(false);
+    }
+
+    // Адрес с параметрами (?amount=60&wind=-20) — для проверки без программы.
+    const params = Object.fromEntries(new URLSearchParams(location.search));
+    const fromUrl = {};
+    for (const key of ["amount", "size", "speed", "wind", "opacity"]) {
+        if (params[key] !== undefined && Number.isFinite(Number(params[key]))) fromUrl[key] = Number(params[key]);
+    }
+    if (params.style) fromUrl.style = params.style;
+    settings = { ...settings, ...fromUrl };
+
+    window.addEventListener("resize", resize);
+    resize();
+    requestAnimationFrame(frame);
+
+    if (typeof io === "function" && !params.test) {
+        const socket = io();
+        socket.on("snow-settings", apply);
+    }
+})();
+</script>
+</body>
+</html>

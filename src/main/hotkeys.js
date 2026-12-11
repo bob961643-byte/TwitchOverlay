@@ -12,7 +12,8 @@ const DEFAULT_HOTKEYS = {
     toggleOverlay: "CommandOrControl+Shift+O",
     showSettings: "CommandOrControl+Shift+S",
     editOverlay: "CommandOrControl+Shift+M",
-    toggleMessageBackdrop: "CommandOrControl+Shift+B"
+    toggleMessageBackdrop: "CommandOrControl+Shift+B",
+    toggleSnow: "CommandOrControl+Shift+N"
 };
 
 function normalizeAccelerator(value) {
@@ -35,7 +36,8 @@ function createHotkeys(ctx) {
         showSettings: () => ctx.windows.show(),
         editOverlay: () => ctx.overlay.toggleEditing(),
         // Окно настроек узнает о смене через событие "general-settings".
-        toggleMessageBackdrop: () => ctx.settings.toggleBackdrop()
+        toggleMessageBackdrop: () => ctx.settings.toggleBackdrop(),
+        toggleSnow: () => ctx.snow.toggle()
     };
 
     function run(action) {

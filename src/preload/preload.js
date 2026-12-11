@@ -85,6 +85,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
     listObsSources: invoke("obs-list-sources"),
     onObsStatus: listen("obs-status"),
 
+    /* ---------- снег для OBS ---------- */
+    getSnowSettings: invoke("snow-get-settings"),
+    setSnowSettings: invoke("snow-set-settings"),
+    onSnowSettings: listen("snow-settings"),
+
     /* ---------- реакции аватара (veadotube) ---------- */
     getVeadoStatus: invoke("veado-get-status"),
     setVeadoSettings: invoke("veado-set-settings"),

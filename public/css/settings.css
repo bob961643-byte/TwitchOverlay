@@ -1269,3 +1269,21 @@ body.theme-light .subtabs {
     resize: vertical;
     font-family: Consolas, monospace;
 }
+
+/* Ползунки снега на вкладке OBS */
+.snow-slider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.snow-slider input[type="range"] {
+    width: 220px;
+}
+
+.snow-slider span {
+    min-width: 34px;
+    text-align: right;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}

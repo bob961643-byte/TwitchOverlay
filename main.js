@@ -42,6 +42,7 @@ const { createVeado } = require("./src/main/veado");
 const { createFollowers } = require("./src/main/followers");
 const { createMusic } = require("./src/main/music");
 const { createAutoChat } = require("./src/main/auto-chat");
+const { createSnow } = require("./src/main/snow");
 
 const ctx = {};
 
@@ -60,6 +61,7 @@ ctx.veado = createVeado(ctx);
 ctx.followers = createFollowers(ctx);
 ctx.music = createMusic(ctx);
 ctx.autoChat = createAutoChat(ctx);
+ctx.snow = createSnow(ctx);
 
 /** Событие чата — во все места, где показывается чат. */
 ctx.broadcast = (channel, payload) => {
@@ -116,6 +118,7 @@ app.whenReady().then(async () => {
 
     ctx.web.start();
     ctx.music.attach(ctx.web.io);
+    ctx.snow.attach(ctx.web.io);
 
     ctx.windows.create();
     ctx.windows.createTray();

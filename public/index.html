@@ -400,6 +400,7 @@
     <div class="setting-row"><div><div class="setting-label">Показать настройки</div><div class="setting-description">Показывает и фокусирует главное окно</div></div><button class="hotkey hotkey-input" id="hotkeyShowSettings" type="button">Ctrl + Shift + S</button></div>
     <div class="setting-row"><div><div class="setting-label">Переместить оверлей</div><div class="setting-description">Открывает Overlay и включает режим редактирования</div></div><button class="hotkey hotkey-input" id="hotkeyEditOverlay" type="button">Ctrl + Shift + M</button></div>
 <div class="setting-row"><div><div class="setting-label">Подложка под текст</div><div class="setting-description">Включает или выключает подложку сообщений в Overlay</div></div><button class="hotkey hotkey-input" id="hotkeyToggleMessageBackdrop" type="button">Ctrl + Shift + B</button></div>
+<div class="setting-row"><div><div class="setting-label">Снег в OBS</div><div class="setting-description">Включает или выключает снег (вкладка OBS → «Снег»)</div></div><button class="hotkey hotkey-input" id="hotkeyToggleSnow" type="button">Ctrl + Shift + N</button></div>
 </div>
 
 <div class="section">
@@ -514,6 +515,43 @@
             <input class="input" id="obsBrowserSourceUrl" type="text" readonly value="http://127.0.0.1:3000/obs.html" style="min-width:340px;">
             <button class="small-button" id="copyObsBrowserSourceUrl">Копировать</button>
         </div>
+    </div>
+</div>
+
+<div class="section">
+    <div class="section-title">Снег</div>
+    <div class="setting-row">
+        <div style="min-width:0">
+            <div class="setting-label">Источник «Браузер»</div>
+            <div class="setting-description">Добавьте в OBS источник «Браузер» с этим адресом, размер — как у сцены (например, 1920 × 1080). Фон прозрачный, настройки ниже меняются сразу</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input class="input" id="snowUrl" type="text" readonly style="min-width:300px;">
+            <button class="small-button" id="snowCopyUrl">Копировать</button>
+        </div>
+    </div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label">Снег идёт</div>
+            <div class="setting-description">Горячая клавиша — на вкладке «Горячие клавиши» (по умолчанию Ctrl + Shift + N)</div>
+        </div>
+        <div class="switch" id="snowEnabled" data-managed="true"></div>
+    </div>
+    <div class="setting-row">
+        <div class="setting-label">Вид снежинок</div>
+        <select class="select" id="snowStyle">
+            <option value="soft">Пушистые</option>
+            <option value="crystal">Кристаллы</option>
+        </select>
+    </div>
+    <div class="setting-row"><div class="setting-label">Сколько снега</div><div class="snow-slider"><input class="range" type="range" id="snowAmount" min="1" max="100"><span id="snowAmountValue"></span></div></div>
+    <div class="setting-row"><div class="setting-label">Размер снежинок</div><div class="snow-slider"><input class="range" type="range" id="snowSize" min="1" max="100"><span id="snowSizeValue"></span></div></div>
+    <div class="setting-row"><div class="setting-label">Скорость падения</div><div class="snow-slider"><input class="range" type="range" id="snowSpeed" min="1" max="100"><span id="snowSpeedValue"></span></div></div>
+    <div class="setting-row"><div><div class="setting-label">Ветер</div><div class="setting-description">Влево — меньше нуля, вправо — больше</div></div><div class="snow-slider"><input class="range" type="range" id="snowWind" min="-100" max="100"><span id="snowWindValue"></span></div></div>
+    <div class="setting-row"><div class="setting-label">Яркость</div><div class="snow-slider"><input class="range" type="range" id="snowOpacity" min="10" max="100"><span id="snowOpacityValue"></span></div></div>
+    <div class="setting-row">
+        <div class="setting-description">Вернуть настройки снега по умолчанию</div>
+        <button class="small-button" id="snowReset">Сбросить</button>
     </div>
 </div>
 
@@ -1024,6 +1062,7 @@
 <script src="js/twitch.js"></script>
 <script src="js/chat-look.js"></script>
 <script src="js/obs.js"></script>
+<script src="js/snow.js"></script>
 <script src="js/veado.js"></script>
 <script src="js/about.js"></script>
 <script src="js/followers.js"></script>

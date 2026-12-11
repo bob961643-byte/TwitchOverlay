@@ -5,9 +5,10 @@ const hotkeyElements = {
     toggleOverlay: document.getElementById("hotkeyToggleOverlay"),
     showSettings: document.getElementById("hotkeyShowSettings"),
     editOverlay: document.getElementById("hotkeyEditOverlay"),
-    toggleMessageBackdrop: document.getElementById("hotkeyToggleMessageBackdrop")
+    toggleMessageBackdrop: document.getElementById("hotkeyToggleMessageBackdrop"),
+    toggleSnow: document.getElementById("hotkeyToggleSnow")
 };
-let hotkeyState = { toggleOverlay: "CommandOrControl+Shift+O", showSettings: "CommandOrControl+Shift+S", editOverlay: "CommandOrControl+Shift+M", toggleMessageBackdrop: "CommandOrControl+Shift+B" };
+let hotkeyState = { toggleOverlay: "CommandOrControl+Shift+O", showSettings: "CommandOrControl+Shift+S", editOverlay: "CommandOrControl+Shift+M", toggleMessageBackdrop: "CommandOrControl+Shift+B", toggleSnow: "CommandOrControl+Shift+N" };
 function acceleratorToDisplay(accelerator) {
     return String(accelerator || "").replaceAll("CommandOrControl", "Ctrl").replaceAll("Control", "Ctrl").replaceAll("Alt", "Alt").replaceAll("Shift", "Shift").replaceAll("Plus", "+").split("+").map(p => p === "SPACE" ? "Space" : p.length === 1 ? p.toUpperCase() : p).join(" + ");
 }
