@@ -20,15 +20,15 @@
     }
     .card {
         position: absolute;
-        left: 12px;
-        bottom: 12px;
-        width: calc(100vw - 24px);
-        max-width: 776px;
+        left: 8px;
+        bottom: 8px;
+        width: calc(100vw - 16px);
+        max-width: 784px;
         display: grid;
         grid-template-columns: auto minmax(0, 1fr);
-        gap: 16px;
+        gap: 14px;
         align-items: center;
-        padding: 14px;
+        padding: 12px;
         box-sizing: border-box;
         border-radius: 16px;
         background: var(--card);
@@ -60,13 +60,20 @@
     .info {
         min-width: 0;
     }
+    /* Компактная карточка: высота = обложка (96px) + отступы, источник OBS 800 × 130. */
+    .top {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        min-width: 0;
+    }
     .label {
-        font-size: 12px;
+        flex: none;
+        font-size: 11px;
         font-weight: 600;
         letter-spacing: .06em;
         text-transform: uppercase;
         color: var(--accent);
-        margin-bottom: 2px;
     }
     .title, .artist, .meta, .next {
         white-space: nowrap;
@@ -74,23 +81,37 @@
         text-overflow: ellipsis;
     }
     .title {
-        font-size: 22px;
+        font-size: 20px;
         font-weight: 700;
+        line-height: 1.25;
     }
     .artist {
-        font-size: 16px;
+        font-size: 15px;
+        line-height: 1.25;
         color: var(--muted);
     }
     .meta {
-        margin-top: 4px;
-        font-size: 13px;
+        font-size: 12px;
         color: var(--muted);
+    }
+    .meta:not(:empty)::before {
+        content: "·";
+        margin-right: 8px;
     }
     .meta b {
         color: var(--text);
     }
+    .progress {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 3px;
+        font-size: 11px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+    }
     .bar {
-        margin-top: 8px;
+        flex: 1;
         height: 5px;
         border-radius: 3px;
         background: rgba(255, 255, 255, .14);
@@ -103,15 +124,8 @@
         background: var(--accent);
         transition: width 1s linear;
     }
-    .times {
-        display: flex;
-        justify-content: space-between;
-        font-size: 11px;
-        color: var(--muted);
-        margin-top: 3px;
-    }
     .next {
-        margin-top: 4px;
+        margin-top: 1px;
         font-size: 12px;
         color: var(--muted);
     }
@@ -125,13 +139,16 @@
 <div class="card hidden" id="card">
     <div class="cover" id="cover"><div id="yt"></div></div>
     <div class="info">
-        <div class="label" id="label">Сейчас играет</div>
+        <div class="top">
+            <span class="label" id="label">Сейчас играет</span>
+            <span class="meta" id="meta"></span>
+        </div>
         <div class="title" id="title">—</div>
         <div class="artist" id="artist"></div>
-        <div class="meta" id="meta"></div>
-        <div id="progressWrap">
+        <div class="progress" id="progressWrap">
+            <span id="pos">0:00</span>
             <div class="bar"><span id="bar"></span></div>
-            <div class="times"><span id="pos">0:00</span><span id="dur"></span></div>
+            <span id="dur"></span>
         </div>
         <div class="next" id="next"></div>
     </div>
