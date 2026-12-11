@@ -11,6 +11,7 @@ const crypto = require("crypto");
 const API = "https://api.music.yandex.net";
 const CLIENT_ID = "23cabbbdc6cd418abb4b39c32c41195d"; // публичный id приложения Яндекс Музыки
 const SIGN_SALT = "XGRlBW9FXlekgbPrRHuSiA";
+const LYRICS_KEY = "p93jhgh689SBReK6ghtw62"; // ключ подписи запроса текста песни в приложении Яндекс Музыки
 const TRACK_LINK = /^https?:\/\/music\.yandex\.(?:ru|com|kz|by)\/(?:album\/\d+\/)?track\/(\d+)/i;
 
 function isYandexHost(host) {
@@ -65,6 +66,8 @@ function toTrack(t) {
         title: t.title || "",
         artist: (t.artists || []).map((a) => a.name).filter(Boolean).join(", "),
         duration: Math.round((Number(t.durationMs) || 0) / 1000),
+        // false — у Яндекса нет текста (часто инструментал), undefined — неизвестно
+        hasLyrics: t.lyricsInfo ? Boolean(t.lyricsInfo.hasAvailableTextLyrics) : undefined,
         cover: coverUrl(t)
     };
 }
@@ -158,6 +161,27 @@ class YandexMusic {
         if (!this.connected) throw new Error("Яндекс Музыка не подключена");
         const id = yandexTrackId(text);
         return id ? this.trackById(id) : this.search(text);
+    }
+
+    /**
+     * Текст песни или "" , если у Яндекса его нет.
+     * Бросает ошибку, если Яндекс не ответил — тогда текст неизвестен.
+     */
+    async lyrics(trackId) {
+        if (!/^d+$/.test(String(trackId))) throw new Error("Неверный id трека");
+        const ts = String(Math.floor(Date.now() / 1000));
+        const sign = crypto.createHmac("sha256", LYRICS_KEY).update(`${trackId}${ts}`).digest("base64");
+        const q = new URLSearchParams({ format: "TEXT", timeStamp: ts, sign });
+        let data;
+        try {
+            data = await this.get(`/tracks/${trackId}/lyrics?${q}`);
+        } catch (error) {
+            if (/HTTP 404/.test(error.message)) return "";
+            throw error;
+        }
+        const url = data?.result?.downloadUrl;
+        if (!url) return "";
+        return this.get(url, { token: "", xml: true });
     }
 
     /** Временная ссылка на полный MP3 (лучший доступный битрейт). */

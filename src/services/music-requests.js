@@ -11,9 +11,11 @@
 
 const { EventEmitter } = require("events");
 const { yandexTrackId } = require("./yandex-music");
+const banwords = require("./banwords");
 
 const LOAD_TIMEOUT_MS = 25000;
 const MAX_LOG = 100;
+const LYRICS_CACHE = 300;
 
 const DEFAULT_SETTINGS = {
     enabled: false,
@@ -26,7 +28,9 @@ const DEFAULT_SETTINGS = {
     queueLimit: 30,
     output: "obs", // obs — играет источник «Браузер» в OBS; app — скрытое окно программы
     volume: 60,
-    widget: { showRequester: true, showProgress: true, hideWhenIdle: true, showNext: true }
+    widget: { showRequester: true, showProgress: true, hideWhenIdle: true, showNext: true },
+    // Банворды: проверка названия, исполнителя и текста песни (текст есть только у Яндекса).
+    banwords: { enabled: true, list: banwords.DEFAULT_BANWORDS, checkLyrics: true, rejectUnknown: false }
 };
 
 /** id ролика YouTube из ссылки (watch, youtu.be, shorts, live, embed, music.youtube). */
@@ -61,6 +65,13 @@ function normalizeSettings(raw = {}) {
     s.volume = Math.max(0, Math.min(100, Math.round(Number(s.volume) || 0)));
     s.rewardId = String(s.rewardId || "");
     s.rewardTitle = String(s.rewardTitle || "");
+    const b = { ...DEFAULT_SETTINGS.banwords, ...(raw.banwords || {}) };
+    s.banwords = {
+        enabled: b.enabled !== false,
+        list: String(b.list ?? "").slice(0, 20000),
+        checkLyrics: b.checkLyrics !== false,
+        rejectUnknown: Boolean(b.rejectUnknown)
+    };
     return s;
 }
 
@@ -94,6 +105,8 @@ class MusicRequests extends EventEmitter {
         this.loadTimer = null;
         this.advancing = false;
         this.seq = 0;
+        this.lyricsCache = new Map();
+        this.rules = { list: null, compiled: null };
     }
 
     /* ---------- заказы ---------- */
@@ -155,6 +168,8 @@ class MusicRequests extends EventEmitter {
                 return reject(`Трек длиннее ${formatTime(this.settings.maxDurationSec)}`);
             }
         }
+        const check = order.own ? { reason: "", note: "" } : await this.checkBanwords(track);
+        if (check.reason) return reject(check.reason);
         if (this.allItems().some((i) => i.key === key)) return reject("Этот трек уже в очереди");
 
         const item = {
@@ -171,7 +186,7 @@ class MusicRequests extends EventEmitter {
             status: "queued"
         };
         this.queue.push(item);
-        this.addLog(order, input, true, `${item.artist ? item.artist + " — " : ""}${item.title}`);
+        this.addLog(order, input, true, `${item.artist ? item.artist + " — " : ""}${item.title}${check.note}`);
         this.persist();
         this.emitState();
         this.advance();
@@ -196,6 +211,50 @@ class MusicRequests extends EventEmitter {
             throw new Error(this.settings.youtube ? "Поиск по названию недоступен — пришлите ссылку YouTube" : "Яндекс Музыка не подключена");
         }
         return this.yandex.resolve(input);
+    }
+
+    /* ---------- банворды ---------- */
+
+    banRules() {
+        const list = this.settings.banwords.list;
+        if (this.rules.list !== list) this.rules = { list, compiled: banwords.compile(list) };
+        return this.rules.compiled;
+    }
+
+    /** Текст песни, "" — если текста нет или его не удалось получить. */
+    async lyricsOf(track) {
+        if (track.source !== "yandex" || track.hasLyrics === false || !this.yandex?.lyrics) return "";
+        if (this.lyricsCache.has(track.trackId)) return this.lyricsCache.get(track.trackId);
+        let text = "";
+        try {
+            text = String(await this.yandex.lyrics(track.trackId) || "");
+        } catch {
+            return ""; // не кэшируем сбой — в следующий раз попробуем снова
+        }
+        this.lyricsCache.set(track.trackId, text);
+        if (this.lyricsCache.size > LYRICS_CACHE) this.lyricsCache.delete(this.lyricsCache.keys().next().value);
+        return text;
+    }
+
+    /**
+     * reason — почему отклонить (слово видно только стримеру в журнале),
+     * note — пометка для журнала, если текст песни не проверен.
+     */
+    async checkBanwords(track) {
+        const opts = this.settings.banwords;
+        if (!opts.enabled) return { reason: "", note: "" };
+        const rules = this.banRules();
+        const inName = banwords.findBanword(`${track.artist} ${track.title}`, rules);
+        if (inName) return { reason: `Банворд в названии: «${inName}»`, note: "" };
+        if (!opts.checkLyrics) return { reason: "", note: "" };
+
+        const lyrics = await this.lyricsOf(track);
+        if (!lyrics) {
+            if (opts.rejectUnknown) return { reason: "Текст песни не удалось проверить на банворды", note: "" };
+            return { reason: "", note: " (текст не проверен)" };
+        }
+        const inText = banwords.findBanword(lyrics, rules);
+        return inText ? { reason: `Банворд в тексте песни: «${inText}»`, note: "" } : { reason: "", note: "" };
     }
 
     bannedTrack(track) {
@@ -306,7 +365,12 @@ class MusicRequests extends EventEmitter {
 
     setSettings(next = {}) {
         const before = this.settings;
-        this.settings = normalizeSettings({ ...before, ...next, widget: { ...before.widget, ...(next.widget || {}) } });
+        this.settings = normalizeSettings({
+            ...before,
+            ...next,
+            widget: { ...before.widget, ...(next.widget || {}) },
+            banwords: { ...before.banwords, ...(next.banwords || {}) }
+        });
         if (next.bans) {
             this.bans = { users: cleanList(next.bans.users), tracks: cleanList(next.bans.tracks) };
         }
@@ -452,6 +516,7 @@ class MusicRequests extends EventEmitter {
         return {
             settings: this.settings,
             bans: this.bans,
+            defaultBanwords: banwords.DEFAULT_BANWORDS,
             queue: this.queue,
             current: this.current ? { ...this.current, position: this.position } : null,
             playing: this.playing,

@@ -172,6 +172,12 @@
         if (document.activeElement !== el("musicBanUsers")) el("musicBanUsers").value = state.bans.users.join("\n");
         if (document.activeElement !== el("musicBanTracks")) el("musicBanTracks").value = state.bans.tracks.join("\n");
 
+        // Банворды — список не трогаем, пока его редактируют.
+        el("musicBwEnabled").classList.toggle("on", st.banwords.enabled);
+        el("musicBwLyrics").classList.toggle("on", st.banwords.checkLyrics);
+        el("musicBwStrict").classList.toggle("on", st.banwords.rejectUnknown);
+        if (document.activeElement !== el("musicBwList")) el("musicBwList").value = st.banwords.list;
+
         // Журнал
         const log = el("musicLog");
         log.textContent = "";
@@ -225,6 +231,19 @@
     toggleWidget("musicWShowProgress", "showProgress");
     toggleWidget("musicWShowNext", "showNext");
     toggleWidget("musicWHideIdle", "hideWhenIdle");
+    const toggleBanwords = (id, key) => el(id).addEventListener("click", () => set({ banwords: { [key]: !el(id).classList.contains("on") } }));
+    toggleBanwords("musicBwEnabled", "enabled");
+    toggleBanwords("musicBwLyrics", "checkLyrics");
+    toggleBanwords("musicBwStrict", "rejectUnknown");
+    el("musicBwSave").addEventListener("click", async () => {
+        await set({ banwords: { list: el("musicBwList").value } });
+        window.showToast?.("Список банвордов сохранён");
+    });
+    el("musicBwDefault").addEventListener("click", async () => {
+        if (!confirm("Заменить список стандартным? Ваши добавленные слова пропадут.")) return;
+        await set({ banwords: { list: state?.defaultBanwords || "" } });
+        window.showToast?.("Стандартный список восстановлен");
+    });
     el("musicMaxDuration").addEventListener("change", (e) => set({ maxDurationSec: Number(e.target.value) }));
     el("musicPerUser").addEventListener("change", (e) => set({ perUserLimit: Number(e.target.value) }));
     el("musicQueueLimit").addEventListener("change", (e) => set({ queueLimit: Number(e.target.value) }));

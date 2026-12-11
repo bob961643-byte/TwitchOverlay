@@ -928,6 +928,40 @@
 </div>
 
 <div class="section">
+    <div class="section-title">Банворды</div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label">Проверять заказы на банворды</div>
+            <div class="setting-description">Трек с запрещённым словом в названии, имени исполнителя или тексте песни отклоняется, баллы возвращаются. Какое слово найдено — видно только вам в журнале</div>
+        </div>
+        <div class="switch on" id="musicBwEnabled" data-managed="true"></div>
+    </div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label">Проверять текст песни</div>
+            <div class="setting-description">Текст берётся из Яндекс Музыки. У роликов YouTube текста нет — у них проверяется только название</div>
+        </div>
+        <div class="switch on" id="musicBwLyrics" data-managed="true"></div>
+    </div>
+    <div class="setting-row">
+        <div>
+            <div class="setting-label">Отклонять, если текст проверить нельзя</div>
+            <div class="setting-description">Строгий режим: отклоняются все заказы с YouTube и треки, у которых в Яндексе нет текста</div>
+        </div>
+        <div class="switch" id="musicBwStrict" data-managed="true"></div>
+    </div>
+    <label class="music-banwords">
+        <div class="setting-label">Список слов</div>
+        <div class="setting-description">По одному в строке. <b>слово</b> — ловит все слова, которые так начинаются; <b>=слово</b> — только это слово целиком; <b>-слово</b> — исключение; <b>#</b> — комментарий. Подмены вроде «п1д0р» и «пиииидор» ловятся сами</div>
+        <textarea class="input" id="musicBwList" rows="8" spellcheck="false"></textarea>
+    </label>
+    <div class="setting-row">
+        <button class="small-button" id="musicBwDefault">Вернуть стандартный список</button>
+        <button class="small-button" id="musicBwSave">Сохранить список</button>
+    </div>
+</div>
+
+<div class="section">
     <div class="section-title">Журнал заказов</div>
     <div id="musicLog"></div>
 </div>

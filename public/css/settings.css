@@ -1255,3 +1255,17 @@ body.theme-light .subtabs {
     justify-content: flex-end;
     gap: 8px;
 }
+
+/* Список банвордов в «Заказе музыки» */
+.music-banwords {
+    display: grid;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.music-banwords textarea {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    font-family: Consolas, monospace;
+}

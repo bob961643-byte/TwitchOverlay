@@ -54,6 +54,9 @@ build/                   ресурсы установщика (не в git)
   `applyWanted` в `veado.js` / `music.js` (когда награда нужна).
 - **Музыка** → очередь и проверки заказов — `src/services/music-requests.js`,
   плеер и виджет — `public/music.html`, связь с программой — `src/main/music.js`.
+- **Банворды в заказах музыки** → словарь и правила сравнения — `src/services/banwords.js`,
+  текст песни — `lyrics()` в `src/services/yandex-music.js`, проверка заказа —
+  `checkBanwords()` в `src/services/music-requests.js`.
 
 ## Вкладки окна настроек
 
