@@ -139,7 +139,7 @@ class FollowerTracker {
             return { success: false, error: this.message };
         }
         if (Array.isArray(auth.scopes) && !auth.scopes.includes(FOLLOWERS_SCOPE)) {
-            this.setState("no-scope", "Войдите в Twitch заново, чтобы разрешить чтение списка фолловеров");
+            this.setState("no-scope", "Войдите в Twitch заново на вкладке «Twitch» — нужно разрешение на чтение списка фолловеров");
             return { success: false, error: this.message };
         }
 

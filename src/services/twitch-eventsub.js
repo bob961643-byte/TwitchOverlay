@@ -9,7 +9,6 @@
 const { EventEmitter } = require("events");
 
 const EVENTSUB_URL = "wss://eventsub.wss.twitch.tv/ws";
-const HELIX = "https://api.twitch.tv/helix";
 const REDEMPTION_TYPE = "channel.channel_points_custom_reward_redemption.add";
 const REQUIRED_SCOPE = "channel:read:redemptions";
 const RETRY_MS = 10000;
@@ -18,14 +17,14 @@ class TwitchEventSub extends EventEmitter {
     /**
      * @param {object} options
      * @param {typeof import("ws")} options.WebSocket
-     * @param {string} options.clientId
+     * @param {(method: string, path: string, body?: object) => Promise<any>} options.helix — клиент Twitch API (twitch-api.js)
      * @param {(opts?: {forceValidate?: boolean}) => Promise<{accessToken:string,userId:string,scopes?:string[]}|null>} options.getAuth
      *        Возвращает токен; с forceValidate сначала проверяет и обновляет его.
      */
-    constructor({ WebSocket, clientId, getAuth }) {
+    constructor({ WebSocket, helix, getAuth }) {
         super();
         this.WebSocket = WebSocket;
-        this.clientId = clientId;
+        this.helix = helix;
         this.getAuth = getAuth;
         this.ws = null;
         this.running = false;
@@ -90,7 +89,7 @@ class TwitchEventSub extends EventEmitter {
 
         const auth = await this.getAuth().catch(() => null);
         // Без входа или без нужного разрешения ждать нечего: останавливаемся,
-        // main.js запустит нас снова после повторного входа.
+        // программа запустит нас снова после повторного входа.
         if (!auth?.accessToken || !auth?.userId) {
             this.running = false;
             this.setStatus("error", "Войдите в Twitch");
@@ -191,34 +190,6 @@ class TwitchEventSub extends EventEmitter {
                 input: event.user_input || ""
             });
         }
-    }
-
-    async helix(method, pathAndQuery, body, retried = false) {
-        // При повторе просим заново проверить (и при необходимости обновить) токен.
-        const auth = await this.getAuth({ forceValidate: retried });
-        if (!auth?.accessToken) throw new Error("Войдите в Twitch");
-
-        const response = await fetch(`${HELIX}${pathAndQuery}`, {
-            method,
-            headers: {
-                "Client-Id": this.clientId,
-                Authorization: `Bearer ${auth.accessToken}`,
-                ...(body ? { "Content-Type": "application/json" } : {})
-            },
-            body: body ? JSON.stringify(body) : undefined
-        });
-
-        if (response.status === 401 && !retried) {
-            return this.helix(method, pathAndQuery, body, true);
-        }
-
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-            const error = new Error(data?.message || `Twitch API ${response.status}`);
-            error.status = response.status;
-            throw error;
-        }
-        return data;
     }
 
     async subscribe(sessionId) {

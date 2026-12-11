@@ -4,7 +4,7 @@
   "description": "Twitch Overlay",
   "main": "main.js",
   "scripts": {
-    "test": "node self-test.js",
+    "test": "node tests/self-test.js && node tests/music-requests.test.js && node tests/follower-tracker.test.js",
     "start": "electron .",
     "build": "electron-builder",
     "clean:dist": "powershell -NoProfile -Command \"if (Test-Path dist) { Get-ChildItem dist -Force | Remove-Item -Recurse -Force }\"",
@@ -34,7 +34,9 @@
     "files": [
       "**/*",
       "!dist{,/**/*}",
-      "!*.zip"
+      "!*.zip",
+      "!tests{,/**/*}",
+      "!ARCHITECTURE.md"
     ],
     "win": {
       "target": "nsis"
