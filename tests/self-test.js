@@ -106,7 +106,7 @@ check(/manualCheckUpdatesButton/.test(indexHtml) && /general-check-updates/.test
 check(/autoUpdater\.autoDownload = false/.test(main) && /update-cancelled/.test(main) && /download-progress/.test(main), "Обновление скачивается без подтверждения");
 check(/requestSingleInstanceLock\(\)/.test(main) && /second-instance/.test(main), "Нет защиты от второй копии программы");
 check(/thirdPartyEmotes/.test(overlayHtml) && /twitch-gif/.test(overlayHtml), "Оверлей не показывает GIF и сторонние эмодзи");
-check(/Сохраняем сразу[\s\S]{0,80}save\(\{[\s\S]{0,300}await validate\(\)/.test(main), "Новый токен должен сохраняться до проверки");
+check(/Сохраняем сразу[\s\S]{0,80}save\(\{[\s\S]{0,400}await validate\(\)/.test(main), "Новый токен должен сохраняться до проверки");
 check(/\.corrupt-/.test(main) && /sessionState: state/.test(main), "Нет обработки повреждённого или истёкшего входа");
 
 if (failed) process.exit(1);

@@ -7,8 +7,15 @@
    Повторное нажатие «Войти», пока вход не закончен, не начинает новый,
    а снова показывает тот же код.
 
+   Токен живёт ~4 часа, потом его обновляют ключом обновления (refresh token).
+   Twitch принимает каждый ключ обновления ОДИН раз и выдаёт новый, поэтому
+   обновление и проверка всегда идут в одном экземпляре: одновременные
+   запросы ждут уже идущий, а не шлют старый ключ второй раз (иначе Twitch
+   отказывает, и вход «слетает»). Пока программа открыта, токен проверяется
+   и обновляется заранее, в фоне.
+
    События (auth.on):
-     "login"  — вход выполнен (новый токен, возможно с новыми разрешениями)
+     "login"  — вход выполнен или восстановлен после сбоя сети
      "logout" — пользователь вышел
 ========================= */
 
@@ -22,6 +29,9 @@ const { createHelix } = require("../services/twitch-api");
 const CLIENT_ID = "4u1wcqhcjw7ydzd933olj4yiouic7i";
 const TOKEN_FILE = dataPath("twitch-token.dat");
 const LOGIN_TIMEOUT_MS = 15 * 60 * 1000;
+const REFRESH_AHEAD_MS = 10 * 60 * 1000;   // обновлять токен, если до конца меньше 10 минут
+const CHECK_EVERY_MS = 30 * 60 * 1000;     // фоновая проверка (Twitch просит проверять хотя бы раз в час)
+const RETRY_OFFLINE_MS = 60 * 1000;        // повтор, если Twitch был недоступен
 
 /** Разрешения, которые просит программа, и зачем. */
 const SCOPES = {
@@ -38,6 +48,9 @@ function createTwitchAuth(ctx) {
     let token = null;          // { accessToken, refreshToken, expiresIn, tokenType, username, userId, scopes }
     let state = "missing";     // missing | loaded | valid | unavailable | invalid
     let pendingLogin = null;   // { userCode, verificationUri, expiresIn } пока идёт вход
+    let refreshing = null;     // идущее обновление (Promise)
+    let validating = null;     // идущая проверка (Promise)
+    let keepAliveTimer = null;
 
     /* ---------- файл токена ---------- */
 
@@ -106,12 +119,23 @@ function createTwitchAuth(ctx) {
         return { response, data: await response.json().catch(() => ({})) };
     }
 
-    async function refresh() {
-        if (!token?.refreshToken) return false;
+    const expiresAtFrom = (seconds) => (Number(seconds) > 0 ? Date.now() + Number(seconds) * 1000 : null);
+
+    /** Обновить токен. Одновременные вызовы получают результат одного запроса. */
+    function refresh() {
+        if (!refreshing) refreshing = doRefresh().finally(() => { refreshing = null; });
+        return refreshing;
+    }
+
+    async function doRefresh() {
+        const used = token?.refreshToken;
+        if (!used) return false;
         try {
-            const { response, data } = await postToken({ grant_type: "refresh_token", refresh_token: token.refreshToken });
+            const { response, data } = await postToken({ grant_type: "refresh_token", refresh_token: used });
             if (!response.ok || !data.access_token) {
                 console.error("Не удалось обновить Twitch token:", data?.message || response.status);
+                // Пока шёл запрос, мог появиться новый вход — его не трогаем.
+                if (token?.refreshToken !== used) return Boolean(token?.accessToken);
                 state = response.status === 400 || response.status === 401 ? "invalid" : "unavailable";
                 return false;
             }
@@ -120,6 +144,7 @@ function createTwitchAuth(ctx) {
                 accessToken: data.access_token,
                 refreshToken: data.refresh_token || token.refreshToken,
                 expiresIn: Number(data.expires_in) || token.expiresIn || null,
+                expiresAt: expiresAtFrom(data.expires_in),
                 tokenType: data.token_type || token.tokenType || "bearer"
             });
             state = "loaded";
@@ -131,8 +156,16 @@ function createTwitchAuth(ctx) {
         }
     }
 
-    /** Проверяет токен у Twitch (при необходимости обновляет) и запоминает логин, id и разрешения. */
-    async function validate({ skipRefresh = false } = {}) {
+    /**
+     * Проверяет токен у Twitch (при необходимости обновляет) и запоминает
+     * логин, id и разрешения. Одновременные вызовы ждут одну проверку.
+     */
+    function validate() {
+        if (!validating) validating = doValidate().finally(() => { validating = null; });
+        return validating;
+    }
+
+    async function doValidate({ skipRefresh = false } = {}) {
         if (!token?.accessToken) {
             state = "missing";
             return false;
@@ -147,12 +180,12 @@ function createTwitchAuth(ctx) {
         } catch (error) {
             console.error("Ошибка проверки Twitch:", error?.message || error);
             state = "unavailable";
-            if (!skipRefresh && (await refresh())) return validate({ skipRefresh: true });
+            if (!skipRefresh && (await refresh())) return doValidate({ skipRefresh: true });
             return false;
         }
 
         if (!response.ok) {
-            if (!skipRefresh && (await refresh())) return validate({ skipRefresh: true });
+            if (!skipRefresh && (await refresh())) return doValidate({ skipRefresh: true });
             state = response.status === 400 || response.status === 401 ? "invalid" : "unavailable";
             return false;
         }
@@ -162,6 +195,7 @@ function createTwitchAuth(ctx) {
             username: data.login || token.username,
             userId: data.user_id || token.userId,
             expiresIn: data.expires_in ? Number(data.expires_in) : token.expiresIn,
+            expiresAt: data.expires_in ? expiresAtFrom(data.expires_in) : token.expiresAt || null,
             scopes: Array.isArray(data.scopes) ? data.scopes : token.scopes
         });
         state = "valid";
@@ -176,6 +210,8 @@ function createTwitchAuth(ctx) {
         if (!token?.accessToken) return null;
         if (forceValidate || state !== "valid" || !token.userId || !Array.isArray(token.scopes)) {
             await validate();
+        } else if (token.expiresAt && token.expiresAt - Date.now() < REFRESH_AHEAD_MS) {
+            await refresh();
         }
         return token?.accessToken
             ? { accessToken: token.accessToken, userId: token.userId, scopes: token.scopes }
@@ -183,6 +219,33 @@ function createTwitchAuth(ctx) {
     }
 
     const helix = createHelix({ clientId: CLIENT_ID, getAuth });
+
+    /**
+     * Фоновая забота о входе, пока программа открыта: обновить токен заранее,
+     * повторить проверку после сбоя сети. Вернувшийся вход — событие "login",
+     * чтобы чат и награды подключились сами.
+     */
+    async function keepAlive() {
+        clearTimeout(keepAliveTimer);
+        if (token?.accessToken) {
+            const before = state;
+            if (token.expiresAt && token.expiresAt - Date.now() < REFRESH_AHEAD_MS) await refresh();
+            const ok = await validate();
+            if (ok && before === "unavailable") {
+                ctx.windows.send("twitch-session-restored");
+                events.emit("login");
+            }
+        }
+        const delay = state === "unavailable" ? RETRY_OFFLINE_MS : CHECK_EVERY_MS;
+        keepAliveTimer = setTimeout(keepAlive, delay);
+        keepAliveTimer.unref?.();
+    }
+
+    function startKeepAlive() {
+        clearTimeout(keepAliveTimer);
+        keepAliveTimer = setTimeout(keepAlive, RETRY_OFFLINE_MS);
+        keepAliveTimer.unref?.();
+    }
 
     function hasScope(scope) {
         return Array.isArray(token?.scopes) && token.scopes.includes(scope);
@@ -242,6 +305,7 @@ function createTwitchAuth(ctx) {
                     accessToken: data.access_token,
                     refreshToken: data.refresh_token,
                     expiresIn: Number(data.expires_in) || null,
+                    expiresAt: expiresAtFrom(data.expires_in),
                     tokenType: data.token_type || "bearer"
                 });
                 await validate();
@@ -296,6 +360,7 @@ function createTwitchAuth(ctx) {
         on: (name, listener) => events.on(name, listener),
         load,
         validate,
+        startKeepAlive,
         getAuth,
         helix,
         hasScope,

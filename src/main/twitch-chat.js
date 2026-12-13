@@ -396,7 +396,12 @@ function createTwitchChat(ctx) {
         await disconnect();
         client = new tmi.Client({
             options: { debug: false },
-            identity: { username: auth.username, password: `oauth:${auth.token.accessToken}` },
+            // Пароль — функция: при каждом переподключении берётся свежий токен,
+            // иначе через ~4 часа (когда токен обновился) чат не смог бы переподключиться.
+            identity: {
+                username: auth.username,
+                password: async () => `oauth:${(await auth.getAuth())?.accessToken || auth.token?.accessToken || ""}`
+            },
             channels: [channel]
         });
         attachHandlers(client, channel);

@@ -126,6 +126,7 @@ app.whenReady().then(async () => {
     setTimeout(() => ctx.updater.check(), 1500);
 
     if (await ctx.auth.validate()) ctx.windows.send("twitch-session-restored");
+    ctx.auth.startKeepAlive();
 
     ctx.autoChat.restart();
     ctx.veado.syncServices();
