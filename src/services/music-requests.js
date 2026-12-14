@@ -1,6 +1,6 @@
 /* =========================
    ЗАКАЗ МУЗЫКИ ЗА БАЛЛЫ
-   Зритель покупает награду и пишет ссылку YouTube / Яндекс Музыки
+   Зритель покупает награду и пишет ссылку YouTube / SoundCloud / Яндекс Музыки
    или название трека. Заказ проверяется (источник, длительность,
    лимиты, чёрный список) и встаёт в очередь; если не подошёл —
    покупка отменяется и баллы возвращаются. Покупка закрывается как
@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS = {
     rewardId: "",
     rewardTitle: "",
     youtube: true,
+    soundcloud: true,
     yandex: true,
     maxDurationSec: 360,
     perUserLimit: 2,
@@ -48,6 +49,18 @@ function youtubeId(text) {
     return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : "";
 }
 
+/** Ссылка на SoundCloud (soundcloud.com, m.soundcloud.com, on.soundcloud.com) — без лишних параметров. */
+function soundcloudUrl(text) {
+    let u;
+    try { u = new URL(String(text || "").trim()); } catch { return ""; }
+    if (!/^https?:$/.test(u.protocol)) return "";
+    const host = u.hostname.toLowerCase().replace(/^www\.|^m\./, "");
+    if (host === "on.soundcloud.com") return /^\/[A-Za-z0-9_-]+\/?$/.test(u.pathname) ? "https://on.soundcloud.com" + u.pathname : "";
+    if (host !== "soundcloud.com") return "";
+    const parts = u.pathname.split("/").filter(Boolean);
+    return parts.length >= 2 ? "https://soundcloud.com/" + parts.join("/") : "";
+}
+
 function cleanList(list) {
     return [...new Set((Array.isArray(list) ? list : String(list || "").split(/\r?\n/))
         .map((s) => String(s).trim()).filter(Boolean))].slice(0, 500);
@@ -57,6 +70,7 @@ function normalizeSettings(raw = {}) {
     const s = { ...DEFAULT_SETTINGS, ...raw, widget: { ...DEFAULT_SETTINGS.widget, ...(raw.widget || {}) } };
     s.enabled = Boolean(s.enabled);
     s.youtube = s.youtube !== false;
+    s.soundcloud = s.soundcloud !== false;
     s.yandex = s.yandex !== false;
     s.maxDurationSec = Math.max(0, Math.min(3600, Math.round(Number(s.maxDurationSec) || 0)));
     s.perUserLimit = Math.max(0, Math.min(50, Math.round(Number(s.perUserLimit) || 0)));
@@ -80,14 +94,16 @@ class MusicRequests extends EventEmitter {
      * @param {object} deps
      * @param {import("./yandex-music").YandexMusic} deps.yandex
      * @param {(videoId: string) => Promise<{title: string, artist: string, cover: string}>} deps.youtubeInfo
+     * @param {(url: string) => Promise<{trackId: string, url: string, title: string, artist: string, cover: string, notTrack?: boolean}|null>} deps.soundcloudInfo
      * @param {(item: object, status: "FULFILLED"|"CANCELED") => Promise<void>} deps.closeRedemption
      * @param {() => object|null} deps.load
      * @param {(data: object) => void} deps.save
      */
-    constructor({ yandex, youtubeInfo, closeRedemption, load, save, now }) {
+    constructor({ yandex, youtubeInfo, soundcloudInfo, closeRedemption, load, save, now }) {
         super();
         this.yandex = yandex;
         this.youtubeInfo = youtubeInfo;
+        this.soundcloudInfo = soundcloudInfo || (async () => null);
         this.closeRedemption = closeRedemption;
         this.saveData = save;
         this.now = now || (() => Date.now());
@@ -160,7 +176,7 @@ class MusicRequests extends EventEmitter {
             return reject(error.message);
         }
 
-        const key = track.source === "youtube" ? `yt:${track.videoId}` : `ym:${track.trackId}`;
+        const key = trackKey(track);
         if (!order.own) {
             const banned = this.bannedTrack({ ...track, key });
             if (banned) return reject(`Трек в чёрном списке (${banned})`);
@@ -201,14 +217,22 @@ class MusicRequests extends EventEmitter {
             if (!info?.title) throw new Error("Ролик YouTube не найден или закрыт");
             return { source: "youtube", videoId: vid, title: info.title, artist: info.artist || "", cover: info.cover || "", duration: 0 };
         }
-        if (/^https?:\/\//i.test(input) && !yandexTrackId(input)) {
-            throw new Error("Нужна ссылка на YouTube или на трек Яндекс Музыки, или просто название");
+        const sc = soundcloudUrl(input);
+        if (sc) {
+            if (!this.settings.soundcloud && !own) throw new Error("Заказы с SoundCloud выключены");
+            const info = await this.soundcloudInfo(sc).catch(() => null);
+            if (!info?.trackId) throw new Error(info?.notTrack ? "Нужна ссылка на трек SoundCloud, а не на плейлист или автора" : "Трек SoundCloud не найден или закрыт");
+            return { source: "soundcloud", scTrackId: info.trackId, url: info.url || sc, title: info.title, artist: info.artist || "", cover: info.cover || "", duration: 0 };
         }
+        if (/^https?:\/\//i.test(input) && !yandexTrackId(input)) {
+            throw new Error("Нужна ссылка на YouTube, SoundCloud или трек Яндекс Музыки, или просто название");
+        }
+        const links = [this.settings.youtube && "YouTube", this.settings.soundcloud && "SoundCloud"].filter(Boolean).join(" или ");
         if (!this.settings.yandex && !own) {
-            throw new Error(this.settings.youtube ? "Принимаются только ссылки YouTube" : "Заказы выключены");
+            throw new Error(links ? `Принимаются только ссылки ${links}` : "Заказы выключены");
         }
         if (!this.yandex.connected) {
-            throw new Error(this.settings.youtube ? "Поиск по названию недоступен — пришлите ссылку YouTube" : "Яндекс Музыка не подключена");
+            throw new Error(links ? `Поиск по названию недоступен — пришлите ссылку ${links}` : "Яндекс Музыка не подключена");
         }
         return this.yandex.resolve(input);
     }
@@ -265,6 +289,8 @@ class MusicRequests extends EventEmitter {
             const vid = youtubeId(rule);
             const ym = yandexTrackId(rule);
             if ((vid && `yt:${vid}` === track.key) || (ym && `ym:${ym}` === track.key)) return rule;
+            const sc = soundcloudUrl(rule);
+            if (sc && track.url && sc.toLowerCase() === track.url.toLowerCase()) return rule;
         }
         return "";
     }
@@ -430,8 +456,9 @@ class MusicRequests extends EventEmitter {
         this.command({
             type: "load",
             id: item.id,
-            kind: item.source === "youtube" ? "youtube" : "audio",
+            kind: item.source === "youtube" || item.source === "soundcloud" ? item.source : "audio",
             videoId: item.videoId || "",
+            scTrackId: item.scTrackId || "",
             src,
             startAt: Math.max(0, startAt || 0),
             volume: this.settings.volume,
@@ -478,7 +505,7 @@ class MusicRequests extends EventEmitter {
             const duration = Math.round(Number(data.duration) || 0);
             if (duration) item.duration = duration;
             if (item.status !== "playing") {
-                // Длину ролика YouTube узнаём только здесь — проверяем до «начал играть»,
+                // Длину ролика YouTube и трека SoundCloud узнаём только здесь — проверяем до «начал играть»,
                 // чтобы отказ вернул баллы.
                 const max = this.settings.maxDurationSec;
                 if (!item.own && max && item.duration > max + 5) {
@@ -555,10 +582,16 @@ class MusicRequests extends EventEmitter {
     }
 }
 
+function trackKey(track) {
+    if (track.source === "youtube") return "yt:" + track.videoId;
+    if (track.source === "soundcloud") return "sc:" + track.scTrackId;
+    return "ym:" + track.trackId;
+}
+
 function formatTime(sec) {
     const m = Math.floor(sec / 60);
     const s = String(sec % 60).padStart(2, "0");
     return `${m}:${s}`;
 }
 
-module.exports = { MusicRequests, youtubeId, normalizeSettings, DEFAULT_SETTINGS };
+module.exports = { MusicRequests, youtubeId, soundcloudUrl, normalizeSettings, DEFAULT_SETTINGS };

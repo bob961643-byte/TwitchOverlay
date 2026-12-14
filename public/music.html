@@ -154,6 +154,8 @@
     </div>
 </div>
 <audio id="audio" preload="auto"></audio>
+<!-- Плеер SoundCloud: звук идёт из встроенного виджета, сам виджет не виден. -->
+<div id="scHost" style="position:fixed; left:-10000px; top:0; width:300px; height:166px;"></div>
 
 <script src="/socket.io/socket.io.js"></script>
 <script>
@@ -171,6 +173,8 @@
     let active = null; // { id, kind }
     let yt = null;
     let ytReady = null;
+    let sc = null; // SC.Widget
+    let scReady = null;
     let volume = 60;
     let pausedWanted = false;
     let localPos = 0;
@@ -189,7 +193,7 @@
         card.classList.toggle("hidden", !cur && widget.hideWhenIdle !== false);
         $("label").textContent = cur ? (state.playing ? "Сейчас играет" : "Пауза") : "Музыка";
         $("title").textContent = cur ? cur.title : "Очередь пуста";
-        $("artist").textContent = cur ? cur.artist || (cur.source === "youtube" ? "YouTube" : "") : "Закажите трек за баллы канала";
+        $("artist").textContent = cur ? cur.artist || ({ youtube: "YouTube", soundcloud: "SoundCloud" }[cur.source] || "") : "Закажите трек за баллы канала";
         $("meta").innerHTML = "";
         if (cur && widget.showRequester !== false && !cur.own && cur.user) {
             const b = document.createElement("b");
@@ -230,6 +234,18 @@
         return ytReady;
     }
 
+    function loadSoundCloudApi() {
+        if (scReady) return scReady;
+        scReady = new Promise((resolve) => {
+            const s = document.createElement("script");
+            s.src = "https://w.soundcloud.com/player/api.js";
+            s.onload = () => resolve(window.SC?.Widget ? window.SC : null);
+            s.onerror = () => { scReady = null; resolve(null); };
+            document.head.append(s);
+        });
+        return scReady;
+    }
+
     function stopAll() {
         audio.pause();
         audio.removeAttribute("src");
@@ -239,6 +255,11 @@
             yt = null;
             $("yt").replaceWith(Object.assign(document.createElement("div"), { id: "yt" }));
         }
+        if (sc) {
+            try { sc.pause(); } catch {}
+            sc = null;
+        }
+        $("scHost").replaceChildren();
         active = null;
         localPos = 0;
         localDur = 0;
@@ -262,6 +283,8 @@
             if (!pausedWanted) audio.play().catch((e) => report("error", { message: `не удалось запустить звук: ${e.message}` }));
             return;
         }
+
+        if (cmd.kind === "soundcloud") return loadSoundCloud(cmd);
 
         const YTready = await loadYouTubeApi();
         if (!YTready || !window.YT?.Player) return report("error", { message: "не загрузился плеер YouTube" });
@@ -287,6 +310,38 @@
         });
     }
 
+    async function loadSoundCloud(cmd) {
+        const SCapi = await loadSoundCloudApi();
+        if (!SCapi) return report("error", { message: "не загрузился плеер SoundCloud" });
+        if (active?.id !== cmd.id) return;
+        const frame = document.createElement("iframe");
+        frame.allow = "autoplay";
+        frame.width = "300";
+        frame.height = "166";
+        const q = new URLSearchParams({ url: `https://api.soundcloud.com/tracks/${cmd.scTrackId}`, auto_play: "false", visual: "false", show_artwork: "false", buying: "false", sharing: "false", download: "false" });
+        frame.src = `https://w.soundcloud.com/player/?${q}`;
+        $("scHost").replaceChildren(frame);
+        const widget = SCapi.Widget(frame);
+        sc = widget;
+        const E = SCapi.Widget.Events;
+        widget.bind(E.READY, () => {
+            if (sc !== widget) return;
+            widget.setVolume(volume);
+            if (cmd.startAt) widget.seekTo(Math.floor(cmd.startAt * 1000));
+            if (!pausedWanted) widget.play();
+        });
+        widget.bind(E.PLAY, () => {
+            if (sc !== widget) return;
+            widget.getDuration((ms) => started((ms || 0) / 1000));
+        });
+        widget.bind(E.PLAY_PROGRESS, (e) => {
+            if (sc !== widget) return;
+            localPos = (e?.currentPosition || 0) / 1000;
+        });
+        widget.bind(E.FINISH, () => { if (sc === widget) report("ended"); });
+        widget.bind(E.ERROR, () => { if (sc === widget) report("error", { message: "SoundCloud не отдал трек (закрыт или недоступен в регионе)" }); });
+    }
+
     function started(duration) {
         localDur = duration || localDur;
         if (active && !active.started) {
@@ -307,6 +362,8 @@
         if (active.kind === "audio") {
             localPos = audio.currentTime || 0;
             localDur = audio.duration || localDur;
+        } else if (active.kind === "soundcloud") {
+            // позиция приходит событием PLAY_PROGRESS
         } else if (yt?.getCurrentTime) {
             localPos = yt.getCurrentTime() || 0;
             localDur = yt.getDuration?.() || localDur;
@@ -323,16 +380,19 @@
             pausedWanted = true;
             audio.pause();
             yt?.pauseVideo?.();
+            sc?.pause();
         }
         if (cmd.type === "resume") {
             pausedWanted = false;
             if (active?.kind === "audio") audio.play().catch(() => {});
             yt?.playVideo?.();
+            sc?.play();
         }
         if (cmd.type === "volume") {
             volume = cmd.volume;
             audio.volume = volume / 100;
             yt?.setVolume?.(volume);
+            sc?.setVolume(volume);
         }
     }
 

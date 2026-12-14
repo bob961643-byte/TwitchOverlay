@@ -11,24 +11,69 @@
 const { BrowserWindow, ipcMain, shell } = require("electron");
 const crypto = require("crypto");
 const { YandexMusic } = require("../services/yandex-music");
-const { MusicRequests } = require("../services/music-requests");
+const { MusicRequests, soundcloudUrl } = require("../services/music-requests");
 const { dataPath, readJson, saveJson, encryptSecret, decryptSecret } = require("./storage");
 
 const FILE = dataPath("music.json");
 const AUTH_FILE = dataPath("music-auth.json");
-const REWARD_PROMPT = "Ссылка на YouTube или Яндекс Музыку, либо «исполнитель — название»";
+const REWARD_PROMPT = "Ссылка на YouTube, SoundCloud или Яндекс Музыку, либо «исполнитель — название»";
 
+const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+// Название ролика: сначала oEmbed, а если YouTube его не отдаёт (бывает 403
+// для некоторых сетей) — со страницы самого ролика.
 async function youtubeInfo(videoId) {
-    const q = new URLSearchParams({ url: `https://www.youtube.com/watch?v=${videoId}`, format: "json" });
-    const response = await fetch(`https://www.youtube.com/oembed?${q}`, { signal: AbortSignal.timeout(8000) });
+    const cover = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+    try {
+        const q = new URLSearchParams({ url: `https://www.youtube.com/watch?v=${videoId}`, format: "json" });
+        const response = await fetch(`https://www.youtube.com/oembed?${q}`, { signal: AbortSignal.timeout(8000) });
+        if (response.ok) {
+            const data = await response.json();
+            if (data.title) return { title: String(data.title), artist: String(data.author_name || ""), cover };
+        }
+    } catch { /* пробуем страницу */ }
+    return youtubePageInfo(videoId, cover);
+}
+
+async function youtubePageInfo(videoId, cover) {
+    const response = await fetch(`https://www.youtube.com/watch?v=${videoId}&hl=ru`, {
+        headers: { "User-Agent": BROWSER_UA, "Accept-Language": "ru,en;q=0.8" },
+        signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) return null;
+    const html = await response.text();
+    const start = html.indexOf('"videoDetails":');
+    if (start < 0) return null;
+    const details = html.slice(start, start + 30000);
+    const field = (name) => {
+        const m = new RegExp(`"${name}":"((?:[^"\\\\]|\\\\.)*)"`).exec(details);
+        if (!m) return "";
+        try { return JSON.parse(`"${m[1]}"`); } catch { return m[1]; }
+    };
+    const title = field("title");
+    return title ? { title, artist: field("author"), cover } : null;
+}
+
+// Трек SoundCloud по ссылке: короткую ссылку on.soundcloud.com раскрываем,
+// потом oEmbed — из него название, обложка и id трека (для плеера).
+async function soundcloudInfo(url) {
+    if (url.startsWith("https://on.soundcloud.com/")) {
+        const response = await fetch(url, { redirect: "follow", headers: { "User-Agent": BROWSER_UA }, signal: AbortSignal.timeout(8000) });
+        url = soundcloudUrl(response.url);
+        if (!url || url.startsWith("https://on.soundcloud.com/")) return null;
+    }
+    const q = new URLSearchParams({ url, format: "json" });
+    const response = await fetch("https://soundcloud.com/oembed?" + q, { signal: AbortSignal.timeout(8000) });
     if (!response.ok) return null;
     const data = await response.json();
+    const src = decodeURIComponent((/src="([^"]+)"/.exec(String(data.html || "")) || [])[1] || "");
+    const trackId = (/api\.soundcloud\.com\/tracks\/(\d+)/.exec(src) || [])[1] || "";
+    if (!trackId) return { notTrack: true };
+    const artist = String(data.author_name || "");
+    let title = String(data.title || "");
+    if (artist && title.endsWith(" by " + artist)) title = title.slice(0, -(" by " + artist).length);
     const thumb = String(data.thumbnail_url || "");
-    return {
-        title: String(data.title || ""),
-        artist: String(data.author_name || ""),
-        cover: thumb.startsWith("https://i.ytimg.com/") ? thumb : ""
-    };
+    return { trackId, url, title, artist, cover: /^https:\/\/[a-z0-9-]+\.sndcdn\.com\//.test(thumb) ? thumb : "" };
 }
 
 function createMusic(ctx) {
@@ -37,6 +82,7 @@ function createMusic(ctx) {
     const music = new MusicRequests({
         yandex,
         youtubeInfo,
+        soundcloudInfo,
         closeRedemption: (item, status) => rewards.updateRedemption(item.rewardId, item.redemptionId, status),
         load: () => readJson(FILE),
         save: (data) => saveJson(FILE, data, 0)
@@ -73,7 +119,7 @@ function createMusic(ctx) {
 
     function rewardWanted() {
         const s = music.settings;
-        return Boolean(s.enabled && s.rewardId && music.playerReady && (s.youtube || (s.yandex && yandex.connected)));
+        return Boolean(s.enabled && s.rewardId && music.playerReady && (s.youtube || s.soundcloud || (s.yandex && yandex.connected)));
     }
 
     rewards.register({

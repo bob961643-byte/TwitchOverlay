@@ -50,7 +50,7 @@
         if (!s.manageScope) return { color: "#f39c12", text: "Войдите в Twitch заново (вкладка «Twitch»)" };
         if (s.eventSubState !== "connected") return { color: "#f39c12", text: "Подключение к Twitch…" };
         if (!s.playerReady) return { color: "#f39c12", text: "Нет плеера — награда скрыта" };
-        if (!st.youtube && !(st.yandex && s.yandex.connected)) return { color: "#f39c12", text: "Нет доступных источников" };
+        if (!st.youtube && !st.soundcloud && !(st.yandex && s.yandex.connected)) return { color: "#f39c12", text: "Нет доступных источников" };
         return s.rewardEnabled ? { color: "#2ecc71", text: "Награда включена" } : { color: "#f39c12", text: "Включаю награду…" };
     }
 
@@ -68,7 +68,7 @@
         setCover(el("musicCover"), cur?.cover);
         el("musicTitle").textContent = cur ? cur.title : "Ничего не играет";
         el("musicArtist").textContent = cur
-            ? [cur.artist || (cur.source === "youtube" ? "YouTube" : ""), cur.own ? "свой трек" : cur.user ? `заказ от ${cur.user}` : ""].filter(Boolean).join(" · ")
+            ? [cur.artist || ({ youtube: "YouTube", soundcloud: "SoundCloud" }[cur.source] || ""), cur.own ? "свой трек" : cur.user ? `заказ от ${cur.user}` : ""].filter(Boolean).join(" · ")
             : state.queue.length ? "Нажмите «Играть»" : "Заказы появятся в очереди ниже";
         el("musicPlay").textContent = state.playing ? "⏸ Пауза" : "▶ Играть";
         el("musicSkip").disabled = !cur;
@@ -113,7 +113,7 @@
             const meta = document.createElement("div");
             meta.className = "followers-detail";
             meta.textContent = [
-                item.source === "youtube" ? "YouTube" : "Яндекс Музыка",
+                ({ youtube: "YouTube", soundcloud: "SoundCloud" })[item.source] || "Яндекс Музыка",
                 item.duration ? fmt(item.duration) : "",
                 item.own ? "свой трек" : `от ${item.user || "зрителя"}`
             ].filter(Boolean).join(" · ");
@@ -142,6 +142,7 @@
         // Заказы и награда
         el("musicEnabled").classList.toggle("on", st.enabled);
         el("musicYoutube").classList.toggle("on", st.youtube);
+        el("musicSoundcloud").classList.toggle("on", st.soundcloud);
         el("musicYandexOrders").classList.toggle("on", st.yandex);
         const reason = rewardReason(state);
         setDot(el("musicRewardStatus"), reason.color, reason.text);
@@ -226,6 +227,7 @@
 
     toggle("musicEnabled", "enabled");
     toggle("musicYoutube", "youtube");
+    toggle("musicSoundcloud", "soundcloud");
     toggle("musicYandexOrders", "yandex");
     toggleWidget("musicWShowRequester", "showRequester");
     toggleWidget("musicWShowProgress", "showProgress");

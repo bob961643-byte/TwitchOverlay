@@ -816,7 +816,7 @@
 <div class="section">
     <div class="section-title">Очередь</div>
     <div class="followers-toolbar">
-        <input class="input" id="musicAddInput" placeholder="Свой трек: ссылка YouTube / Яндекс Музыки или название">
+        <input class="input" id="musicAddInput" placeholder="Свой трек: ссылка YouTube / SoundCloud / Яндекс Музыки или название">
         <button class="small-button" id="musicAddButton">Добавить</button>
         <button class="small-button" id="musicClear">Очистить</button>
     </div>
@@ -849,11 +849,13 @@
     <div class="setting-row">
         <div>
             <div class="setting-label">Откуда принимать</div>
-            <div class="setting-description">По названию трек ищется в Яндекс Музыке. YouTube — только по ссылке</div>
+            <div class="setting-description">По названию трек ищется в Яндекс Музыке. YouTube и SoundCloud — только по ссылке</div>
         </div>
         <div class="veado-actions">
             <span class="setting-description">YouTube</span>
             <div class="switch on" id="musicYoutube" data-managed="true"></div>
+            <span class="setting-description">SoundCloud</span>
+            <div class="switch on" id="musicSoundcloud" data-managed="true"></div>
             <span class="setting-description">Яндекс</span>
             <div class="switch on" id="musicYandexOrders" data-managed="true"></div>
         </div>
@@ -977,14 +979,14 @@
     <div class="setting-row">
         <div>
             <div class="setting-label">Проверять текст песни</div>
-            <div class="setting-description">Текст берётся из Яндекс Музыки. У роликов YouTube текста нет — у них проверяется только название</div>
+            <div class="setting-description">Текст берётся из Яндекс Музыки. У YouTube и SoundCloud текста нет — у них проверяется только название</div>
         </div>
         <div class="switch on" id="musicBwLyrics" data-managed="true"></div>
     </div>
     <div class="setting-row">
         <div>
             <div class="setting-label">Отклонять, если текст проверить нельзя</div>
-            <div class="setting-description">Строгий режим: отклоняются все заказы с YouTube и треки, у которых в Яндексе нет текста</div>
+            <div class="setting-description">Строгий режим: отклоняются все заказы с YouTube и SoundCloud и треки, у которых в Яндексе нет текста</div>
         </div>
         <div class="switch" id="musicBwStrict" data-managed="true"></div>
     </div>

@@ -1,7 +1,7 @@
 // Logic test for music-requests.js with a fake Yandex client, fake YouTube info and a fake player.
 const path = require("path");
 const root = path.join(__dirname, "..", "src", "services");
-const { MusicRequests, youtubeId } = require(path.join(root, "music-requests.js"));
+const { MusicRequests, youtubeId, soundcloudUrl } = require(path.join(root, "music-requests.js"));
 const { YandexMusic, yandexTrackId, manifestUrl } = require(path.join(root, "yandex-music.js"));
 const assert = require("assert");
 
@@ -138,5 +138,50 @@ const redeem = (user, input, id) => m.handleRedemption({ id: id || `red-${user}-
     assert.throws(() => YandexMusic.parseRedirect("https://music.yandex.ru/#access_token=T0K&state=BAD", "S1"));
     assert.strictEqual(YandexMusic.parseRedirect("https://passport.yandex.ru/auth", "S1"), null);
     console.log("подпись MP3 и вход Яндекса: OK");
+
+    // SoundCloud
+    assert.strictEqual(soundcloudUrl("https://m.soundcloud.com/forss/flickermood?si=1"), "https://soundcloud.com/forss/flickermood");
+    assert.strictEqual(soundcloudUrl("https://on.soundcloud.com/AbC12"), "https://on.soundcloud.com/AbC12");
+    assert.strictEqual(soundcloudUrl("https://soundcloud.com/forss"), "");
+    assert.strictEqual(soundcloudUrl("https://evil.com/forss/x"), "");
+    const scClosed = [];
+    const scCommands = [];
+    const s = new MusicRequests({
+        yandex: { connected: false },
+        youtubeInfo: async () => null,
+        soundcloudInfo: async (u) => u.endsWith("/flickermood") ? { trackId: "293", url: u, title: "Flickermood", artist: "Forss" }
+            : u.includes("/sets/") ? { notTrack: true } : null,
+        closeRedemption: async (item, status) => { scClosed.push(`${item.user}:${status}`); },
+        load: () => null,
+        save: () => {}
+    });
+    s.on("command", (c) => scCommands.push(c));
+    s.setSettings({ enabled: true, rewardId: "R" });
+    const scRedeem = (user, input) => s.handleRedemption({ id: `sc-${user}-${input}`, rewardId: "R", userName: user, userLogin: user.toLowerCase(), input });
+    r = await scRedeem("Ann", "https://soundcloud.com/forss/flickermood");
+    assert(r.ok && r.item.key === "sc:293" && r.item.source === "soundcloud");
+    r = await scRedeem("Bob", "https://m.soundcloud.com/forss/flickermood");
+    assert(!r.ok && /уже в очереди/.test(r.reason));
+    r = await scRedeem("Bob", "https://soundcloud.com/forss/sets/soulhack");
+    assert(!r.ok && /не на плейлист/.test(r.reason));
+    r = await scRedeem("Bob", "https://soundcloud.com/forss/zzz");
+    assert(!r.ok && /не найден/.test(r.reason));
+    r = await scRedeem("Bob", "просто название");
+    assert(!r.ok && /пришлите ссылку YouTube или SoundCloud/.test(r.reason), r.reason);
+    s.setPlayerReady(true);
+    await tick(); await tick();
+    const scLoad = scCommands.filter((c) => c.type === "load").pop();
+    assert.strictEqual(scLoad.kind, "soundcloud");
+    assert.strictEqual(scLoad.scTrackId, "293");
+    await s.playerEvent("started", { id: scLoad.id, duration: 200 });
+    assert(scClosed.includes("Ann:FULFILLED"));
+    s.setSettings({ bans: { users: [], tracks: ["https://soundcloud.com/forss/flickermood"] } });
+    s.skip();
+    r = await scRedeem("Cat", "https://soundcloud.com/forss/flickermood");
+    assert(!r.ok && /чёрном списке/.test(r.reason), "бан по ссылке SoundCloud");
+    s.setSettings({ soundcloud: false });
+    r = await scRedeem("Dan", "https://soundcloud.com/forss/flickermood");
+    assert(!r.ok && /SoundCloud выключены/.test(r.reason));
+    console.log("SoundCloud: ссылки, плеер, плейлисты, бан, выключатель — OK");
     console.log("ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ");
 })().catch((e) => { console.error("FAIL:", e.stack || e.message); process.exit(1); });

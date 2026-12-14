@@ -57,6 +57,27 @@ function createObs(ctx) {
 
     client.on("status", () => ctx.windows.send("obs-status", client.getStatus()));
 
+    // Если OBS запустили раньше программы, источники «Браузер» с нашими страницами
+    // открылись с ошибкой (сервера ещё не было), а сами OBS их не перезагружает.
+    // При первом подключении за запуск программы обновляем такие источники.
+    let refreshedOnce = false;
+    client.on("connected", () => {
+        if (refreshedOnce) return;
+        refreshedOnce = true;
+        refreshOurSources().catch((error) => console.error("Не удалось обновить источники OBS:", error?.message || error));
+    });
+
+    async function refreshOurSources() {
+        const { inputs = [] } = await client.request("GetInputList", { inputKind: "browser_source" });
+        const ours = /^https?:\/\/(?:127\.0\.0\.1|localhost):3000\//i;
+        for (const input of inputs) {
+            const { inputSettings = {} } = await client.request("GetInputSettings", { inputName: input.inputName });
+            if (inputSettings.is_local_file || !ours.test(String(inputSettings.url || ""))) continue;
+            await client.request("PressInputPropertiesButton", { inputName: input.inputName, propertyName: "refreshnocache" });
+            console.log(`OBS: обновлён источник «${input.inputName}»`);
+        }
+    }
+
     ipcMain.handle("obs-get-settings", publicSettings);
     ipcMain.on("obs-set-settings", (_e, incoming) => {
         if (!incoming || typeof incoming !== "object") return;
