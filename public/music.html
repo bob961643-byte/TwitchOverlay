@@ -201,7 +201,7 @@
             $("meta").append("Заказ от ", b);
         }
         const cover = $("cover");
-        const isVideo = cur?.source === "youtube" && isPlayer;
+        const isVideo = cur?.source === "youtube" && isPlayer && active?.id === cur.id && active.kind === "youtube";
         cover.classList.toggle("video", isVideo);
         cover.style.backgroundImage = !isVideo && cur?.cover ? `url("${cur.cover.replace(/"/g, "")}")` : "";
         $("yt").style.display = isVideo ? "" : "none";
@@ -222,13 +222,22 @@
 
     /* ---------- плеер ---------- */
 
+    // Скрипт плеера YouTube. Неудачу не запоминаем — в следующий раз пробуем снова.
     function loadYouTubeApi() {
+        if (window.YT?.Player) return Promise.resolve(true);
         if (ytReady) return ytReady;
         ytReady = new Promise((resolve) => {
-            window.onYouTubeIframeAPIReady = resolve;
+            const fail = () => {
+                clearTimeout(timer);
+                s.remove();
+                ytReady = null;
+                resolve(null);
+            };
+            const timer = setTimeout(fail, 15000);
+            window.onYouTubeIframeAPIReady = () => { clearTimeout(timer); resolve(true); };
             const s = document.createElement("script");
-            s.src = "https://www.youtube.com/iframe_api";
-            s.onerror = () => resolve(null);
+            s.src = `https://www.youtube.com/iframe_api?t=${Date.now()}`;
+            s.onerror = fail;
             document.head.append(s);
         });
         return ytReady;
@@ -287,8 +296,8 @@
         if (cmd.kind === "soundcloud") return loadSoundCloud(cmd);
 
         const YTready = await loadYouTubeApi();
-        if (!YTready || !window.YT?.Player) return report("error", { message: "не загрузился плеер YouTube" });
         if (active?.id !== cmd.id) return;
+        if (!YTready || !window.YT?.Player) return report("error", { message: "не загрузился плеер YouTube (нет доступа к youtube.com)" });
         render();
         yt = new YT.Player("yt", {
             videoId: cmd.videoId,

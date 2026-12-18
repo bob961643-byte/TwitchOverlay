@@ -11,10 +11,10 @@ const FILE = dataPath("snow-settings.json");
 
 const DEFAULT_SNOW = {
     enabled: true,
-    amount: 40, // 1…100 — сколько снежинок
+    amount: 40, // 1…300 — сколько снежинок (100 — обычный снегопад, 300 — метель)
     size: 50, // 1…100
-    speed: 40, // 1…100
-    wind: 10, // -100…100, минус — влево
+    speed: 40, // 1…200
+    wind: 10, // -200…200, минус — влево
     opacity: 85, // 10…100
     style: "soft" // soft — пушистые точки, crystal — снежинки-кристаллы
 };
@@ -28,10 +28,10 @@ function normalizeSnow(raw = {}) {
     const s = { ...DEFAULT_SNOW, ...raw };
     return {
         enabled: s.enabled !== false,
-        amount: clamp(s.amount, 1, 100, DEFAULT_SNOW.amount),
+        amount: clamp(s.amount, 1, 300, DEFAULT_SNOW.amount),
         size: clamp(s.size, 1, 100, DEFAULT_SNOW.size),
-        speed: clamp(s.speed, 1, 100, DEFAULT_SNOW.speed),
-        wind: clamp(s.wind, -100, 100, DEFAULT_SNOW.wind),
+        speed: clamp(s.speed, 1, 200, DEFAULT_SNOW.speed),
+        wind: clamp(s.wind, -200, 200, DEFAULT_SNOW.wind),
         opacity: clamp(s.opacity, 10, 100, DEFAULT_SNOW.opacity),
         style: s.style === "crystal" ? "crystal" : "soft"
     };

@@ -1,6 +1,6 @@
 {
   "name": "twitchoverlay",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "description": "Twitch Overlay",
   "main": "main.js",
   "scripts": {

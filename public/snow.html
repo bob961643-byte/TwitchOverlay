@@ -81,7 +81,7 @@
     // Количество на экран 1920 × 1080; на других размерах — пропорционально площади.
     function targetCount() {
         if (!settings.enabled) return 0;
-        const perFullHd = 6 * settings.amount; // 6…600
+        const perFullHd = 6 * settings.amount; // 6…1800
         return Math.round(perFullHd * (width * height) / (1920 * 1080));
     }
 
@@ -133,7 +133,9 @@
         g.clearRect(0, 0, width, height);
 
         const speed = 20 + settings.speed * 1.6; // px/с для снежинки с fall = 1
-        const wind = settings.wind * 0.9; // px/с
+        // Порывы: сильный ветер то крепчает, то стихает (до ±35%).
+        const gust = 1 + 0.35 * Math.min(1, Math.abs(settings.wind) / 100) * Math.sin(time * 0.7) * Math.sin(time * 0.23 + 1);
+        const wind = settings.wind * 0.9 * gust; // px/с
         const sprite = sprites[settings.style] || sprites.soft;
         const opacity = (settings.opacity / 100) * fade;
 
@@ -143,7 +145,7 @@
             f.x += (wind * f.fall + Math.sin(time * f.swayFreq + f.phase) * f.swayAmp * 18) * dt;
             f.angle += f.spin * dt;
 
-            if (f.y - f.r > height || f.x < -40 || f.x > width + 40) {
+            if (f.y - f.r > height || f.x < -60 || f.x > width + 60) {
                 if (flakes.extra > 0) {
                     flakes.splice(i, 1);
                     flakes.extra--;
@@ -151,8 +153,10 @@
                 }
                 Object.assign(f, newFlake(false));
                 // С ветром снег должен заходить и сбоку.
-                if (wind > 5 && Math.random() < 0.3) { f.x = -20; f.y = Math.random() * height; }
-                if (wind < -5 && Math.random() < 0.3) { f.x = width + 20; f.y = Math.random() * height; }
+                // Чем сильнее ветер, тем чаще снег заходит сбоку, иначе один край экрана пустеет.
+                const side = Math.min(0.85, Math.abs(wind) / (speed + Math.abs(wind)));
+                if (wind > 5 && Math.random() < side) { f.x = -20; f.y = Math.random() * height; }
+                if (wind < -5 && Math.random() < side) { f.x = width + 20; f.y = Math.random() * height; }
             }
 
             if (opacity <= 0.01) continue;
